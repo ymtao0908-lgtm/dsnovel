@@ -1,11 +1,16 @@
 # dsnovel —— 中文小说「去 AI 味」工具链
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D20.11-brightgreen.svg)](https://nodejs.org)
+[![Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](package.json)
+[![Tests](https://img.shields.io/badge/tests-93%20passing-brightgreen.svg)](#测试)
+
 本地打分，只把 AI 味最重的几段发给模型改写，其余原文逐字不动。
 
 零依赖，只要有 Node。不用 key 也能先看「哪儿像 AI 写的」。
 
 ```bash
-git clone <this repo> && cd dsnovel
+git clone https://github.com/ymtao0908-lgtm/dsnovel.git && cd dsnovel
 node cli.mjs check  稿子.txt          # 只打分、不改，不花 token
 node cli.mjs deslop 稿子.txt --dry-run # 看会改哪几段、省多少 token
 node cli.mjs deslop 稿子.txt          # 真改，回填后原文其余部分不动
@@ -33,7 +38,7 @@ node cli.mjs deslop 稿子.txt          # 真改，回填后原文其余部分�
 
 ```bash
 node --version    # 建议 >= 20.11（用到 import.meta.dirname）
-git clone <this repo> && cd dsnovel
+git clone https://github.com/ymtao0908-lgtm/dsnovel.git && cd dsnovel
 ```
 
 零 npm 依赖。要改写的功能需要一个模型的 key（DeepSeek / OpenAI / Gemini / Claude，
