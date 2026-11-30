@@ -1,0 +1,16 @@
+name: 功能建议
+description: 希望支持的新能力
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到的实际问题
+      description: 先说卡在哪，再说想加什么功能
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 你设想的做法
+      description: 可选。比如「词库想加一类：方言词」

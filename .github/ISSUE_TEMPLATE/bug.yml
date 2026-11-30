@@ -1,0 +1,36 @@
+name: 报告问题
+description: 分数不对、改写写坏原文、界面异常
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先跑 `node tools/debug-score.mjs <文件>` 和 `node cli.mjs check <文件>`，
+        把输出的分数拆解贴上来 —— 大部分「分数不对」都是词库/阈值不匹配你的题材。
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 具体到哪一段、什么操作、期望结果和实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 命令行那几行；如果涉及正文，贴最小可复现的一两段（可脱敏）
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      placeholder: 例如 Node v24.19.0 / Windows 11 / provider=deepseek
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 输出
+      description: 报错原文或 `*.report.md` 里的相关行。**别贴 API key。**
+      render: shell
