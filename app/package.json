@@ -1,0 +1,10 @@
+{
+  "name": "dsnovel-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "小说去 AI 味 · 本地工作台（零依赖，只把命中段落送模型）",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

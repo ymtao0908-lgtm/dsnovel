@@ -1,0 +1,580 @@
+// dsnovel/lib/core/rules.mjs
+// 本地「AI 味」检测规则层：**不调用任何模型**，纯正则/统计。
+// 价值在于：这篇稿子哪里像 AI 写的，由本地规则免费给出 → 只把命中的片段送模型改写，
+// 其余原文原样回填，从而大幅省 token。
+
+import { paragraphs, sentences, countWords, countChars } from './segment.mjs';
+import { flattenLexicon } from '../lexicon.data.mjs';
+
+/* ------------------------------------------------------------------ *
+ * 0. 词库（来自 lexicon.data.mjs，长词优先）
+ * ------------------------------------------------------------------ */
+let _words = null;
+function words() {
+  if (_words) return _words;
+  try {
+    const list = flattenLexicon();
+    _words = Array.isArray(list) && list.length ? list : [];
+  } catch {
+    _words = [];
+  }
+  return _words;
+}
+
+export const CATEGORY_WEIGHT = {
+  abstract: 1.0,
+  adverbs: 1.15, // 缓缓/微微/轻轻 是最高频的机器味来源
+  body: 1.2, // 眸中/嘴角勾起/眼底
+  weather: 1.05,
+  emotion: 1.0,
+  connective: 0.9, // 然而/于是/与此同时 单独出现不算重罪
+  cliché: 1.25,
+  modern: 1.3, // 古风里出现"能量层次/情绪价值"最刺眼
+  unknown: 1.0,
+};
+
+export const SEVERITY = {
+  info: 0.25,
+  low: 0.45,
+  mid: 0.7,
+  high: 1.0,
+};
+
+/**
+ * 降权表：这些词在正常中文里也到处都是，命中不算「AI 味」，只当弱信号。
+ * 与 lexicon.data.mjs 的 cliché/connective 类配合使用；
+ * 「不是……而是……」的成对句式由 ruleNegationPattern 专门负责（权重高）。
+ */
+export const LEXICON_DEMOTE = {
+  不是: 0.06,
+  而是: 0.06,
+  '不是……而是……': 0.06,
+  其实: 0.2,
+  只是: 0.2,
+  本来: 0.25,
+  于是: 0.3,
+  然而: 0.3,
+  而且: 0.2,
+  与此同时: 0.5,
+  在这一刻: 0.6,
+  那一刻: 0.4,
+  // 下面这些在正常中文里频率本来就高，单独出现不能算「AI 味」，降为弱信号
+  忽然: 0.35,
+  猛地: 0.4,
+  陡然: 0.5,
+  骤然: 0.5,
+  霍然: 0.5,
+  倏地: 0.5,
+  慢慢: 0.5,
+  深深: 0.45,
+  狠狠: 0.5,
+  极度: 0.4,
+  格外: 0.45,
+  分外: 0.4,
+  尤为: 0.5,
+};
+
+/* ------------------------------------------------------------------ *
+ * 1. 结构类规则（函数式，输入整篇 text，直接产出 span）
+ * ------------------------------------------------------------------ */
+function reSpan(m, rule, weight, severity, extraText) {
+  return {
+    start: m.index,
+    end: m.index + m[0].length,
+    text: extraText ?? m[0],
+    severity,
+    reasons: [{ rule, weight }],
+  };
+}
+
+/** 规则：句子太长（一口气 5 个逗号以上）——机器爱写长复句。 */
+export function ruleLongSentence(text) {
+  const spans = [];
+  for (const s of sentences(text)) {
+    const commas = (s.text.match(/[，、；]/g) || []).length;
+    const w = countWords(s.text);
+    if (commas >= 5 && w >= 45) {
+      spans.push({
+        start: s.start,
+        end: s.end,
+        text: s.text,
+        severity: SEVERITY.mid,
+        reasons: [
+          { rule: 'long_sentence', weight: Math.min(1.2, 0.4 + commas * 0.12) },
+        ],
+      });
+    }
+  }
+  return spans;
+}
+
+/** 规则：句式复读——多句以同样的 2~3 字开头（"她缓缓…她微微…她轻轻…"）。 */
+export function ruleRepeatedOpener(text) {
+  const spans = [];
+  const byOpener = new Map();
+  const all = sentences(text);
+  if (all.length < 5) return spans; // 短段落本来就没几个开头，不判
+  for (const s of all) {
+    const head = s.text.replace(/^[“「"'\s]+/, '').slice(0, 3);
+    if (head.length < 2 || !/^[\u4e00-\u9fff]{2,3}$/.test(head)) continue;
+    if (countWords(s.text) < 8) continue; // 太短的句子不算"句式"
+    const key = head.slice(0, 2);
+    if (!byOpener.has(key)) byOpener.set(key, []);
+    byOpener.get(key).push(s);
+  }
+  for (const [key, list] of byOpener) {
+    if (list.length < 4) continue; // 至少 4 次才算复读
+    for (const s of list.slice(3)) {
+      spans.push({
+        start: s.start,
+        end: s.end,
+        text: s.text,
+        severity: SEVERITY.low,
+        reasons: [{ rule: 'repeated_opener', weight: 0.55, word: key }],
+      });
+    }
+  }
+  return spans;
+}
+
+/** 规则：否定转折句式「不是……而是……」泛滥。 */
+export function ruleNegationPattern(text) {
+  const spans = [];
+  const re = /不是[^，。！？\n]{1,20}[，,]\s*(?:而是|就是)[^。！？\n]{1,30}/g;
+  let m;
+  while ((m = re.exec(text))) {
+    spans.push(reSpan(m, 'negation_then', 1.0, SEVERITY.high));
+  }
+  return spans;
+}
+
+/** 规则：Em dash / 破折号刷屏。 */
+export function ruleDashes(text) {
+  const spans = [];
+  const re = /——|—{1,2}|--/g;
+  let m;
+  let count = 0;
+  while ((m = re.exec(text))) {
+    count++;
+    if (count > 6) spans.push(reSpan(m, 'dash_flood', 0.6, SEVERITY.low));
+  }
+  return spans;
+}
+
+/** 规则：省略号刷屏（每 1000 字超过 4 处就标）。 */
+export function ruleEllipsis(text) {
+  const spans = [];
+  const re = /…{2,}|。{3,}|\.{3,}/g;
+  let m;
+  const hits = [];
+  while ((m = re.exec(text))) hits.push(m);
+  const per1k = (hits.length / Math.max(1, countWords(text))) * 1000;
+  if (per1k > 4) {
+    for (const h of hits.slice(4)) {
+      spans.push(reSpan(h, 'ellipsis_flood', 0.5, SEVERITY.low));
+    }
+  }
+  return spans;
+}
+
+/** 规则：排比三连（连续 3 个以上结构相近的短句）。 */
+export function ruleParallelTriple(text) {
+  const spans = [];
+  const paras = paragraphs(text);
+  for (const p of paras) {
+    const parts = p.text.split(/[。！？]/).map((x) => x.trim()).filter(Boolean);
+    for (let i = 0; i + 2 < parts.length; i++) {
+      const a = parts[i];
+      const b = parts[i + 1];
+      const c = parts[i + 2];
+      if (a.length < 4 || a.length > 16) continue;
+      if (Math.abs(a.length - b.length) <= 2 && Math.abs(b.length - c.length) <= 2) {
+        const idx = text.indexOf(c, p.start);
+        if (idx >= 0) {
+          spans.push({
+            start: idx,
+            end: idx + c.length,
+            text: c,
+            severity: SEVERITY.mid,
+            reasons: [{ rule: 'parallel_triple', weight: 0.85 }],
+          });
+        }
+      }
+    }
+  }
+  return spans;
+}
+
+/** 规则：段落结尾金句病（段末短句 + 抽象名词收尾）。 */
+export function ruleGoldenEnding(text) {
+  const spans = [];
+  const KEY = /(命运|人心|时间|世界|孤独|沉默|答案|真相|选择|代价|救赎|意义|尘埃|深渊|光|黑暗|远方|岁月|青春|自由|梦想)/;
+  for (const p of paragraphs(text)) {
+    const ss = sentences(p.text);
+    if (ss.length < 2) continue;
+    const last = ss[ss.length - 1];
+    const w = countWords(last.text);
+    if (w <= 16 && KEY.test(last.text) && /[。！？]$/.test(last.text.trim())) {
+      spans.push({
+        start: p.start + (last.start - p.start),
+        end: last.end,
+        text: last.text,
+        severity: SEVERITY.mid,
+        reasons: [{ rule: 'golden_ending', weight: 0.75 }],
+      });
+    }
+  }
+  return spans;
+}
+
+/** 规则：情绪直给（直接说情绪词而不写动作/生理反应）。 */
+export function ruleDirectEmotion(text) {
+  const spans = [];
+  const re =
+    /(他|她|我|众人|所有人|两人)?(心中|内心|心底|心头|心里)(不禁|顿时|瞬间|猛地|猛地一)?(升起|涌起|泛起|掠过|一凛|一沉|一震|一紧|一暖|五味杂陈|翻涌|波澜)|(感到|觉得|显得|透出|流露出一?(股|丝|种))[^。！？\n]{0,6}(悲伤|愤怒|恐惧|喜悦|痛苦|绝望|温柔|冷漠|杀意|惊讶|震惊|不安|紧张)/g;
+  let m;
+  while ((m = re.exec(text))) spans.push(reSpan(m, 'direct_emotion', 0.8, SEVERITY.mid));
+  return spans;
+}
+
+/** 规则：对话太工整——整段对话里每个人都在说金句/解释设定。 */
+export function ruleStiffDialogue(text) {
+  const spans = [];
+  const re = /[“「]([^”」\n]{12,})[”」]/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const inner = m[1];
+    const looksExpository =
+      /(因为|所以|如果|只要|唯有|唯有|这世上|真正的|所谓|其实|从来|命运|规则|代价|值得|意义|答案|世界)/.test(
+        inner,
+      ) && !/[？?！!]/.test(inner);
+    if (looksExpository && inner.length >= 18) {
+      spans.push(reSpan(m, 'stiff_dialogue', 0.8, SEVERITY.mid));
+    }
+  }
+  return spans;
+}
+
+/** 规则：翻译腔/书面语混入（可用于古风/口语稿）：进行了一次、的的、了了。 */
+export function ruleTranslationese(text) {
+  const spans = [];
+  const PATTERNS = [
+    /进行(了)?(一次|一番|着)/g,
+    /([的了]){2,}/g,
+    /(非常|十分|相当)地/g,
+    /作为一(个|名|位)[^，。\n]{0,12}(来说|而言)/g,
+    /在很大程度上/g,
+    /(与|和)此同时/g,
+    /不仅仅是[^。\n]{1,20}更是/g,
+  ];
+  for (const re of PATTERNS) {
+    let m;
+    while ((m = re.exec(text))) spans.push(reSpan(m, 'translationese', 0.6, SEVERITY.low));
+  }
+  return spans;
+}
+
+/* ------------------------------------------------------------------ *
+ * 2. 词库扫描
+ * ------------------------------------------------------------------ */
+export function ruleLexicon(text) {
+  const list = words();
+  if (!list.length) return [];
+  const raw = [];
+  for (const { word, category } of list) {
+    if (!word) continue;
+    const re = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+    let m;
+    while ((m = re.exec(text))) {
+      const cw = CATEGORY_WEIGHT[category] ?? CATEGORY_WEIGHT.unknown;
+      raw.push({
+        start: m.index,
+        end: m.index + m[0].length,
+        text: m[0],
+        category,
+        word,
+        weight: (LEXICON_DEMOTE[word] ?? cw),
+        rawWeight: cw,
+      });
+    }
+  }
+  // 长词优先；重叠时保留更具体（更长）的那个，避免「如潮水般」+「如潮水般涌来」被算两次
+  raw.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start);
+  const kept = [];
+  for (const h of raw) {
+    if (kept.some((k) => h.start < k.end && k.start < h.end)) continue;
+    kept.push(h);
+  }
+  kept.sort((a, b) => a.start - b.start);
+
+  const hits = new Map();
+  const spans = kept.map((h) => {
+    hits.set(h.word, (hits.get(h.word) || 0) + 1);
+    return {
+      start: h.start,
+      end: h.end,
+      text: h.text,
+      severity: h.weight >= 0.9 ? SEVERITY.mid : h.weight >= 0.4 ? SEVERITY.low : SEVERITY.info,
+      reasons: [{ rule: 'lexicon:' + h.category, weight: h.weight, word: h.word }],
+    };
+  });
+  // 同一个词第 4 次以上出现，加重（重复本身才是"机器味"的核心特征）
+  const seen = new Map();
+  for (const s of spans) {
+    const w = s.reasons[0].word;
+    const n = (seen.get(w) || 0) + 1;
+    seen.set(w, n);
+    if (n >= 4) {
+      s.reasons[0].weight *= 1 + Math.min(2, (n - 3) * 0.35);
+      s.severity = SEVERITY.high;
+      s.reasons.push({ rule: 'word_repeat', weight: 0.5, word: w });
+    }
+  }
+  return spans;
+}
+
+/* ------------------------------------------------------------------ *
+ * 3. 统计指标（不产生 span，但决定总分与报告里的建议）
+ * ------------------------------------------------------------------ */
+export function stats(text) {
+  const paras = paragraphs(text);
+  const ss = sentences(text);
+  const totalWords = Math.max(1, countWords(text));
+  const per1k = (n) => (n / totalWords) * 1000;
+
+  const lens = ss.map((s) => countWords(s.text)).filter((n) => n > 0);
+  const mean = lens.length ? lens.reduce((a, b) => a + b, 0) / lens.length : 0;
+  const variance = lens.length
+    ? lens.reduce((a, b) => a + (b - mean) ** 2, 0) / lens.length
+    : 0;
+  const cv = mean ? Math.sqrt(variance) / mean : 0; // 变异系数：越低越"匀"
+
+  const paraLens = paras.map((p) => countWords(p.text));
+  const pMean = paraLens.length
+    ? paraLens.reduce((a, b) => a + b, 0) / paraLens.length
+    : 0;
+  const pVar = paraLens.length
+    ? paraLens.reduce((a, b) => a + (b - pMean) ** 2, 0) / paraLens.length
+    : 0;
+  const pCv = pMean ? Math.sqrt(pVar) / pMean : 0;
+  const uniformParas = paraLens.filter((n) => Math.abs(n - pMean) <= pMean * 0.15).length;
+
+  const dialogueChars = (text.match(/[“「][^”」]*[”」]/g) || []).join('').length;
+  const dialogueRatio = dialogueChars / Math.max(1, countChars(text));
+
+  const commonCharRatio = (() => {
+    const freq = new Map();
+    for (const ch of text) {
+      if (/[\u4e00-\u9fff]/.test(ch)) freq.set(ch, (freq.get(ch) || 0) + 1);
+    }
+    if (!freq.size) return 0;
+    const top = [...freq.values()].sort((a, b) => b - a).slice(0, 10);
+    return top.reduce((a, b) => a + b, 0) / [...freq.values()].reduce((a, b) => a + b, 0);
+  })();
+
+  const qMarks = (text.match(/[！!]/g) || []).length;
+  const eMarks = (text.match(/[？?]/g) || []).length;
+
+  return {
+    words: totalWords,
+    chars: countChars(text),
+    paragraphs: paras.length,
+    sentences: ss.length,
+    meanSentence: +mean.toFixed(2),
+    sentenceCv: +cv.toFixed(3),
+    maxSentence: lens.length ? Math.max(...lens) : 0,
+    minSentence: lens.length ? Math.min(...lens) : 0,
+    meanParagraph: +pMean.toFixed(1),
+    paragraphCv: +pCv.toFixed(3),
+    uniformParagraphRatio: +(uniformParas / Math.max(1, paraLens.length)).toFixed(3),
+    dialogueRatio: +dialogueRatio.toFixed(3),
+    top10CharShare: +commonCharRatio.toFixed(3),
+    exclPer1k: +per1k(qMarks).toFixed(2),
+    quesPer1k: +per1k(eMarks).toFixed(2),
+    per1k,
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * 4. 汇总：总评分 + span 标注 + 建议
+ * ------------------------------------------------------------------ */
+export const DEFAULT_WEIGHTS = {
+  lexicon: 1.0, // 词库密度
+  structure: 1.0, // 结构类规则
+  uniformity: 1.0, // 句式/段落过于均匀
+  punctuation: 0.6, // 标点习惯
+  dialogue: 0.7, // 对话像解说
+};
+
+/** 把重叠的 span 合并，避免同一句话被标 5 次。 */
+export function mergeSpans(spans, text) {
+  if (!spans.length) return [];
+  const sorted = [...spans].sort((a, b) => a.start - b.start || b.end - a.end);
+  const out = [];
+  for (const s of sorted) {
+    const last = out[out.length - 1];
+    if (last && s.start <= last.end) {
+      last.end = Math.max(last.end, s.end);
+      last.reasons.push(...s.reasons);
+      last.severity = Math.max(last.severity, s.severity);
+    } else {
+      out.push({ ...s, reasons: [...s.reasons] });
+    }
+  }
+  return out.map((s) => ({ ...s, text: text.slice(s.start, s.end) }));
+}
+
+/** 一个 span 的严重度数值 = 各 reason 权重之和（用于排序取 top）。 */
+export function spanScore(span) {
+  return span.reasons.reduce((a, r) => a + (r.weight || 0), 0);
+}
+
+/**
+ * 主入口：分析一段文本。
+ * @returns {{score:number, level:string, stats:object, spans:Array, suggestions:string[], counts:object}}
+ */
+export function analyze(text, opts = {}) {
+  const w = { ...DEFAULT_WEIGHTS, ...(opts.weights || {}) };
+  const src = text ?? '';
+  if (!src.trim()) {
+    return {
+      score: 0,
+      level: 'clean',
+      stats: stats(''),
+      spans: [],
+      suggestions: [],
+      counts: { lexiconHits: 0, structureHits: 0 },
+    };
+  }
+
+  const lexiconSpans = ruleLexicon(src);
+  const structureSpans = [
+    ...ruleLongSentence(src),
+    ...ruleRepeatedOpener(src),
+    ...ruleNegationPattern(src),
+    ...ruleDashes(src),
+    ...ruleEllipsis(src),
+    ...ruleParallelTriple(src),
+    ...ruleGoldenEnding(src),
+    ...ruleDirectEmotion(src),
+    ...ruleStiffDialogue(src),
+    ...ruleTranslationese(src),
+  ];
+
+  const st = stats(src);
+
+  // ---- 分项得分（0~100 未截断，最后再加权）
+  const wordCount = Math.max(1, st.words);
+  // 区分「强信号」（仿佛/缓缓/嘴角勾起…权重≥0.8）与「弱信号」（然而/其实/忽然…）：
+  // 少数弱信号不足以判定为 AI 味，只作提示、不重罚。
+  const strongHits = lexiconSpans.filter((s) => s.reasons[0].weight >= 0.9);
+  const weakHits = lexiconSpans.filter((s) => s.reasons[0].weight < 0.9);
+  const per1kWeight = lexiconSpans.reduce((a, s) => a + s.reasons[0].weight, 0);
+  const strongPer1k = (strongHits.length / wordCount) * 1000;
+  const weakPer1k = (weakHits.length / wordCount) * 1000;
+  const lexiconDensity = (per1kWeight / wordCount) * 1000; // 加权命中数（报告用）
+
+  const structureWeight = structureSpans.reduce((a, s) => a + spanScore(s), 0);
+  const structureDensity = (structureWeight / wordCount) * 1000;
+
+  // 句长变异系数：自然口语一般 > 0.55；AI 收敛在 0.25~0.45
+  const uniformity =
+    (st.sentenceCv < 0.52 ? (0.52 - st.sentenceCv) * 70 : 0) +
+    (st.paragraphCv < 0.6 ? (0.6 - st.paragraphCv) * 30 : 0) +
+    (st.uniformParagraphRatio > 0.5 ? (st.uniformParagraphRatio - 0.5) * 45 : 0);
+
+  const punctuation =
+    (st.quesPer1k > 8 ? (st.quesPer1k - 8) * 1.0 : 0) +
+    (st.exclPer1k > 8 ? (st.exclPer1k - 8) * 1.0 : 0) +
+    (st.top10CharShare > 0.46 ? (st.top10CharShare - 0.46) * 100 : 0);
+
+  const dialogue = st.dialogueRatio < 0.05 && st.words > 600 ? 16 : 0; // 长文完全没对话 → 说明文腔
+  const stiffDialogueHits = structureSpans.filter((s) =>
+    s.reasons.some((r) => r.rule === 'stiff_dialogue'),
+  ).length;
+  const dialogueScore = dialogue + stiffDialogueHits * 3;
+
+  // 短文本噪声大：样本不足时给结构类指标打折
+  const conf = st.sentences < 25 ? 0.5 : st.sentences < 60 ? 0.8 : 1;
+
+  // ---- 打分：0~100，越高越像 AI 生成（0 = 干净的自然文，100 = 满屏 AI 腔）
+  // 每条指标都先算「每千字密度」，再用饱和曲线映射到各自的封顶分，避免一两个词就把分数打满。
+  const sat = (density, threshold, cap, rate) =>
+    density <= threshold ? 0 : cap * (1 - Math.exp((-rate * (density - threshold)) / cap));
+  if (process.env.DSNOVEL_TRACE) {
+    console.error('[trace]', JSON.stringify({ words: wordCount, strongN: strongHits.length, weakN: weakHits.length, strongPer1k, weakPer1k, structureDensity, uniformity, conf }));
+  }
+  const penalty = {
+    // 强信号（仿佛/缓缓/微微/眸子/嘴角勾起…）：每千字 0.8 起扣，封顶 80
+    strong: sat(strongPer1k, 0.8, 80, 0.8),
+    // 弱信号（然而/其实/忽然…）：每千字 3 起扣，封顶 25
+    weak: sat(weakPer1k, 3, 25, 0.6),
+    // 结构（长句/复读开头/排比/破折号刷屏…）：每千字 3 起扣，封顶 55
+    structure: sat(structureDensity, 3, 55, 0.55),
+    uniformity: Math.min(22, uniformity),
+    punctuation: Math.min(15, punctuation),
+    dialogue: Math.min(18, dialogueScore),
+  };
+  const penaltyTotal =
+    (penalty.strong + penalty.weak) * w.lexicon +
+    penalty.structure * w.structure +
+    penalty.uniformity * w.uniformity +
+    penalty.punctuation * w.punctuation +
+    penalty.dialogue * w.dialogue;
+
+  const score = Math.max(0, Math.min(100, Math.round(penaltyTotal)));
+  const level = score >= 70 ? 'heavy' : score >= 45 ? 'medium' : score >= 20 ? 'light' : 'clean';
+
+  const spans = mergeSpans([...lexiconSpans, ...structureSpans], src).sort(
+    (a, b) => spanScore(b) - spanScore(a) || a.start - b.start,
+  );
+
+  // ---- 建议
+  const suggestions = [];
+  const catCount = {};
+  for (const s of lexiconSpans) {
+    const cat = s.reasons[0].rule.split(':')[1];
+    catCount[cat] = (catCount[cat] || 0) + 1;
+  }
+  const topCats = Object.entries(catCount).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  for (const [cat, n] of topCats) {
+    suggestions.push(`「${cat}」类词命中 ${n} 次，优先删改（每千字此类词应 ≤ 2 次）`);
+  }
+  if (st.sentenceCv < 0.45) {
+    suggestions.push(
+      `句长变异系数仅 ${st.sentenceCv}（自然口语通常 ≥0.55）：长短句要打散，允许出现 3~5 字的短句和 40 字以上的长句`,
+    );
+  }
+  if (st.uniformParagraphRatio > 0.55) {
+    suggestions.push(
+      `${Math.round(st.uniformParagraphRatio * 100)}% 的段落长度几乎一样（均值 ${st.meanParagraph} 字）：插入一两句独立成段的短句，或写一段 6 行的长段落`,
+    );
+  }
+  if (st.dialogueRatio < 0.08 && st.words > 400) {
+    suggestions.push('对话占比不足 8%：加入一段带废话、打断、答非所问的对话');
+  }
+  if (st.top10CharShare > 0.42) {
+    suggestions.push(
+      `最高频的 10 个字占了全部汉字的 ${Math.round(st.top10CharShare * 100)}%：用词面太窄，换具体名词/动词`,
+    );
+  }
+  const structRules = [...new Set(structureSpans.flatMap((s) => s.reasons.map((r) => r.rule)))];
+  if (structRules.length) suggestions.push('结构问题：' + structRules.join('、'));
+
+  return {
+    score,
+    level,
+    stats: st,
+    spans,
+    suggestions,
+    counts: {
+      lexiconHits: lexiconSpans.length,
+      structureHits: structureSpans.length,
+      breaks: { lexiconDensity, structureDensity, uniformity, punctuation, dialogueScore },
+      penalty,
+      confidence: conf,
+    },
+  };
+}
+
+export default analyze;

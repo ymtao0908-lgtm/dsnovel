@@ -1,0 +1,34 @@
+# 依赖与构建产物
+node_modules/
+
+# 运行时数据（会被程序自动生成，勿提交）
+config.json
+draft.txt
+result.txt
+cost-log.json
+port.txt
+.lock
+*.report.md
+out/
+backups/
+app/config.json
+app/draft.txt
+app/result.txt
+app/cost-log.json
+app/port.txt
+app/.lock
+app/out/
+app/backups/
+
+# 系统与编辑器噪声
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/
+.idea/
+
+# 临时
+*.tmp
+*.bak
+*.bak-*

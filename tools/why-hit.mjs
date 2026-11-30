@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+import { analyze, ruleLexicon, spanScore } from '../lib/core/analyze.mjs';
+import { stats } from '../lib/core/analyze.mjs';
+const t = fs.readFileSync(process.argv[2], 'utf8');
+const s = stats(t);
+const lx = ruleLexicon(t);
+const wc = Math.max(1, s.words);
+const strong = lx.filter((x) => x.reasons[0].weight >= 0.8);
+const weak = lx.filter((x) => x.reasons[0].weight < 0.8);
+console.log('words', wc, 'total hits', lx.length, 'strong', strong.length, 'weak', weak.length);
+console.log('strongPer1k', ((strong.length / wc) * 1000).toFixed(2), 'weakPer1k', ((weak.length / wc) * 1000).toFixed(2));
+console.log('weak list:', weak.map((x) => x.text + '(' + x.reasons[0].weight + ')').join(' '));
+console.log('strong list:', strong.map((x) => x.text + '(' + x.reasons[0].weight + ')').join(' '));
+const r = analyze(t);
+console.log('score', r.score, 'penalty', JSON.stringify(r.counts.penalty));

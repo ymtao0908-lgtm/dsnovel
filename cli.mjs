@@ -1,0 +1,516 @@
+#!/usr/bin/env node
+// dsnovel/cli.mjs —— 小说去 AI 味 / 扩写 / 钩子 工具链命令行入口（零依赖）
+//
+// 用法：
+//   node cli.mjs check  <file...> [--json] [--out report.md] [--min-score N]
+//   node cli.mjs deslop <file...> [--out dir] [--provider deepseek] [--model m] [--budget N] [--max N]
+//                                 [--dry-run] [--note "额外要求"] [--no-context] [--yes]
+//   node cli.mjs expand <file...> [...同上] [--ratio 2]
+//   node cli.mjs hook   <file...> [...同上]
+//   node cli.mjs diff   <before> <after>
+//   node cli.mjs providers [--key sk-xxx]
+//   node cli.mjs cost   --in N --out N [--provider p] [--model m]
+//
+// 关键设计：只有被本地规则标出来的问题段落会送模型（默认 --max 40 段，--budget 控制总字数），
+// 其余原文原样保留 —— 这是省 token 的核心。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+import { analyze } from './lib/core/analyze.mjs';
+import { countWords, paragraphs, lineOf } from './lib/core/segment.mjs';
+import { buildUnits, buildMessages, parsePatches, matchPatches, applyPatches, savings } from './lib/core/patch.mjs';
+import {
+  callLLM,
+  resolveProvider,
+  UsageMeter,
+  estimateCost,
+  PROVIDERS,
+  PRICE_TABLE,
+  LLMError,
+} from './lib/providers.mjs';
+
+// ------------------------------------------------------------------ 参数解析
+
+function parseArgs(argv) {
+  const flags = { _: [] };
+  const takesValue = new Set([
+    'out', 'provider', 'model', 'budget', 'max', 'note', 'base-url', 'key', 'temperature',
+    'max-tokens', 'timeout', 'format', 'in', 'out-tokens', 'ratio', 'min-score', 'name',
+  ]);
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const key = a.slice(2);
+      if (takesValue.has(key)) {
+        flags[key] = argv[i + 1];
+        i += 1;
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      flags._.push(a);
+    }
+  }
+  return flags;
+}
+
+const HELP = `dsnovel —— 中文小说「去 AI 味 / 扩写 / 钩子」本地工具链（零依赖）
+
+用法：
+  node cli.mjs check  <file...>                只做本地检测，不调用任何 API
+  node cli.mjs deslop <file...>                去 AI 味（只重写问题段落）
+  node cli.mjs expand <file...>                扩写（问题段落扩到 1.6~2.2 倍）
+  node cli.mjs hook   <file...>                强化钩子（段落节奏与信息顺序）
+  node cli.mjs diff   <before> <after>         对比两版文本
+  node cli.mjs providers                       列出 provider / 默认模型 / 环境变量
+  node cli.mjs cost --in N --out N             估算费用
+
+通用参数：
+  --out <path>        输出文件或目录（deslop 默认写到 <file>.fixed.txt）
+  --provider <name>   deepseek | gemini | claude | openai（默认 deepseek，或 DSNOVEL_PROVIDER）
+  --model <name>      覆盖模型名
+  --base-url <url>    OpenAI 兼容端点地址
+  --key <key>         API key（更推荐环境变量，如 DEEPSEEK_API_KEY）
+  --budget <字数>     本次最多送多少字给模型（默认 6000）
+  --max <段数>        本次最多改多少段（默认 40）
+  --min-score <n>     只改单段分值 ≥ n 的段落（默认 1.5）
+  --note "..."        附加给模型的额外要求
+  --compact           强制用「整篇混排」模式（命中段落多时更省 token）
+  --no-compact        强制用「单元编号」模式（模型更容易精确回填）
+  --no-context        不附带全文背景（更省 token，但衔接可能变差）
+  --dry-run           只打印将要发送的内容与预估 token，不真的调用 API
+  --json              报告以 JSON 输出
+  --yes               不询问，直接调用 API
+
+环境变量：DEEPSEEK_API_KEY / GEMINI_API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY
+          DSNOVEL_PROVIDER / DSNOVEL_MODEL / DSNOVEL_BASE_URL
+凭证文件：~/.dsh/.credentials.yaml 里的 providers.<name>.apiKey 也会被读取。
+`;
+
+// ------------------------------------------------------------------ 小工具
+
+const c = {
+  dim: (s) => `\x1b[2m${s}\x1b[0m`,
+  bold: (s) => `\x1b[1m${s}\x1b[0m`,
+  red: (s) => `\x1b[31m${s}\x1b[0m`,
+  yellow: (s) => `\x1b[33m${s}\x1b[0m`,
+  green: (s) => `\x1b[32m${s}\x1b[0m`,
+  cyan: (s) => `\x1b[36m${s}\x1b[0m`,
+};
+const noColor = process.env.NO_COLOR || !process.stdout.isTTY;
+const paint = (fn) => (s) => (noColor ? s : fn(s));
+
+function readText(file) {
+  const buf = fs.readFileSync(file);
+  let s = buf.toString('utf8');
+  if (s.charCodeAt(0) === 0xfeff) s = s.slice(1); // 去 BOM
+  return s;
+}
+
+function writeText(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text, 'utf8');
+}
+
+function levelTag(level) {
+  const map = { heavy: paint(c.red)('重度AI味'), medium: paint(c.yellow)('中度'), light: paint(c.yellow)('轻度'), clean: paint(c.green)('干净') };
+  return map[level] || level;
+}
+
+function fmtNum(n) {
+  return Number(n || 0).toLocaleString('en-US');
+}
+
+function stripAnsi(s) {
+  return String(s).replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+// ------------------------------------------------------------------ check
+
+function cmdCheck(files, flags) {
+  if (!files.length) {
+    console.error('用法：node cli.mjs check <file...>');
+    process.exit(2);
+  }
+  const rows = [];
+  for (const f of files) {
+    const text = readText(f);
+    const r = analyze(text);
+    rows.push({ file: f, ...r });
+  }
+  if (flags.json) {
+    const out = rows.map((r) => ({
+      file: r.file,
+      score: r.score,
+      level: r.level,
+      words: r.stats.words,
+      chars: r.stats.chars,
+      sentences: r.stats.sentences,
+      sentenceCv: r.stats.sentenceCv,
+      paraphraseCv: r.stats.paragraphCv,
+      lexiconHits: r.counts.lexiconHits,
+      structureHits: r.counts.structureHits,
+      penalty: r.counts.penalty,
+      topSpans: r.spans.slice(0, 12).map((s) => ({ text: s.text, reasons: s.reasons.map((x) => x.rule) })),
+      suggestions: r.suggestions,
+    }));
+    console.log(JSON.stringify(out, null, 2));
+    return;
+  }
+
+  console.log(paint(c.bold)('dsnovel check —— AI 味检测报告\n'));
+  console.log(
+    'file'.padEnd(34) + 'score'.padStart(6) + '  level' + ' '.repeat(8) + 'words'.padStart(8) +
+      'sent'.padStart(6) + 'cv'.padStart(7) + 'lex'.padStart(6) + 'struct'.padStart(8),
+  );
+  for (const r of rows.sort((a, b) => b.score - a.score)) {
+    const lv = levelTag(r.level);
+    const pad = Math.max(0, 12 - stripAnsi(lv).length);
+    console.log(
+      r.file.padEnd(34) +
+        String(r.score).padStart(6) +
+        '  ' + lv + ' '.repeat(pad) +
+        String(r.stats.words).padStart(7) +
+        String(r.stats.sentences).padStart(6) +
+        String(r.stats.sentenceCv).padStart(7) +
+        String(r.counts.lexiconHits).padStart(6) +
+        String(r.counts.structureHits).padStart(8),
+    );
+  }
+  for (const r of rows) {
+    console.log(`\n${paint(c.bold)(r.file)}  score=${r.score} ${levelTag(r.level)}`);
+    if (r.suggestions.length) {
+      console.log(paint(c.dim)('诊断建议：'));
+      for (const s of r.suggestions) console.log('  - ' + s);
+    }
+    const top = r.spans.slice(0, 8);
+    if (top.length) {
+      console.log(paint(c.dim)('最该改的片段：'));
+      for (const s of top) {
+        const reasons = [...new Set(s.reasons.map((x) => x.rule))].join(',');
+        console.log(`  · [${reasons}] ${JSON.stringify(s.text.slice(0, 30))}`);
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------ 改写主编排
+
+function selectUnits(units, flags) {
+  const minScore = Number(flags['min-score'] ?? 1.5);
+  const maxUnits = Number(flags.max ?? 40);
+  const budget = Number(flags.budget ?? 6000);
+  const pool = units.filter((u) => u.score >= minScore);
+  // 先按分值从高到低挑，直到段数/字数上限，再按原文顺序排回去
+  const ranked = [...pool].sort((a, b) => b.score - a.score || a.start - b.start);
+  const picked = [];
+  let words = 0;
+  for (const u of ranked) {
+    if (picked.length >= maxUnits) break;
+    if (words + u.words > budget && picked.length > 0) continue;
+    picked.push(u);
+    words += u.words;
+    if (words >= budget) break;
+  }
+  return picked.sort((a, b) => a.start - b.start);
+}
+
+async function cmdRewrite(mode, files, flags) {
+  if (!files.length) {
+    console.error(`用法：node cli.mjs ${mode} <file...>`);
+    process.exit(2);
+  }
+  const providerCfg = {
+    provider: flags.provider,
+    model: flags.model,
+    baseUrl: flags['base-url'],
+    apiKey: flags.key,
+  };
+  const resolved = resolveProvider(providerCfg);
+  const meter = new UsageMeter();
+  const dryRun = !!flags['dry-run'];
+  const results = [];
+
+  for (const file of files) {
+    const text = readText(file);
+    const before = analyze(text);
+    const units = buildUnits(text, { spans: before.spans });
+    const selected = selectUnits(units, flags);
+    const sv = savings(text, units, selected);
+
+    console.log(paint(c.bold)(`\n=== ${file}`));
+    console.log(`  原文 ${fmtNum(before.stats.words)} 字（${before.stats.sentences} 句）｜AI 味 score=${before.score} ${levelTag(before.level)}`);
+    console.log(`  命中段落 ${units.length} 段，本次选改 ${selected.length} 段｜${sv.note}`);
+
+    if (!selected.length) {
+      console.log(paint(c.green)('  没有需要改的段落（可以调低 --min-score 或换更长的稿子）。'));
+      continue;
+    }
+
+    // 命中面大时「整篇混排」反而更省：骨架+单元编号的固定开销会超过省下来的正文
+    const modeOpts = {
+      mode,
+      withContext: flags['no-context'] ? false : true,
+      extra: flags.note,
+      selected,
+    };
+    let compact = !!flags.compact;
+    let built = buildMessages(text, units, { ...modeOpts, compact: false });
+    if (!flags['no-compact']) {
+      const alt = buildMessages(text, units, { ...modeOpts, compact: true });
+      const size = (m) => m.messages.reduce((a, x) => a + x.content.length, 0);
+      if (flags.compact || size(alt) < size(built)) {
+        built = alt;
+        compact = true;
+      }
+    }
+    const { messages, wordsSent } = built;
+    const promptChars = messages.reduce((a, m) => a + m.content.length, 0);
+    // 中文按「≈1 token / 1.15 字符」粗估：实测 mock 1878 字符 → 2247 tokens（含消息封装开销），
+    // 用 1.6 会明显低估，导致预算判断偏乐观。
+    const estIn = Math.ceil(promptChars / 1.15);
+    const estOut = mode === 'expand' ? Math.ceil(wordsSent * 2.2 * 1.1) : Math.ceil(wordsSent * 1.2 * 1.1);
+    // 「整篇原样丢给模型」的基线：只有全文（没有骨架、没有规则）的情况下要付的输入 token
+    const baselineChars = text.length;
+    const baselineIn = Math.ceil(baselineChars / 1.15);
+    console.log(
+      `  prompt ${fmtNum(promptChars)} 字符 ≈ 输入 ${fmtNum(estIn)} tokens，预估输出 ≤ ${fmtNum(estOut)} tokens`,
+    );
+    console.log(
+      paint(c.dim)(
+        `  对比「整篇原样丢给模型」基线 ${fmtNum(baselineIn)} tokens：${estIn <= baselineIn ? `省 ${(((baselineIn - estIn) / baselineIn) * 100).toFixed(1)}%` : `多 ${(((estIn - baselineIn) / baselineIn) * 100).toFixed(1)}%（短稿时系统提示占比高，属正常）`}`,
+      ),
+    );
+
+    if (dryRun) {
+      const dump = flags.out || path.join(path.dirname(file), path.basename(file, path.extname(file)) + `.${mode}.prompt.txt`);
+      writeText(dump, messages.map((m) => `### ${m.role}\n${m.content}`).join('\n\n'));
+      console.log(paint(c.dim)(`  [dry-run] prompt 已写入 ${dump}`));
+      results.push({ file, score: before.score, units: units.length, selected: selected.length, dryRun: true });
+      continue;
+    }
+
+    // 正式调用
+    let out;
+    try {
+      out = await callLLM(messages, {
+        ...providerCfg,
+        json: false,
+        temperature: flags.temperature !== undefined ? Number(flags.temperature) : undefined,
+        maxTokens: flags['max-tokens'] !== undefined ? Number(flags['max-tokens']) : undefined,
+        timeoutMs: flags.timeout !== undefined ? Number(flags.timeout) : undefined,
+        usageMeter: meter,
+      });
+    } catch (err) {
+      const msg = err instanceof LLMError ? `${err.code}: ${err.message}` : err.message;
+      console.error(paint(c.red)(`  调用失败：${msg}`));
+      if (err.code === 'missing_api_key') {
+        console.error(paint(c.dim)(`  提示：设置环境变量 ${(PROVIDERS[resolved.name] || {}).envKeys?.join(' / ') || '对应 key'}，或用 --key 传入。`));
+      }
+      results.push({ file, error: msg });
+      continue;
+    }
+    meter.add(out.usage || {});
+
+    const parsed = parsePatches(out.content);
+    let patches = parsed.patches;
+    let unmatched = [];
+    if (compact || patches.some((p) => !Number.isFinite(p.i))) {
+      // compact 模式模型回的是「改写后的段落文本」数组，按相似度对回原段落
+      const texts = patches.map((p) => p.t);
+      const m = matchPatches(selected, texts);
+      patches = m.patches;
+      unmatched = m.unmatched;
+    }
+    const applied = applyPatches(text, selected, patches, {
+      minRatio: mode === 'expand' ? 1.2 : 0.5,
+      maxRatio: mode === 'expand' ? 3.5 : 2.0,
+    });
+
+    const outFile = resolveOutPath(flags.out, file, mode);
+    writeText(outFile, applied.text);
+    const after = analyze(applied.text);
+
+    console.log(
+      `  模式 ${compact ? '整篇混排' : '单元编号'}｜采纳 ${paint(c.green)(applied.applied.length)} 段，拒绝 ${paint(c.yellow)(applied.rejected.length)} 段` +
+        (unmatched.length ? paint(c.yellow)(`，未对上 ${unmatched.length} 段`) : '') +
+        (parsed.error ? paint(c.yellow)(`（解析告警：${parsed.error}）`) : ''),
+    );
+    console.log(
+      `  改写后 AI 味 score=${after.score}（${before.score} → ${after.score}）｜字数 ${fmtNum(before.stats.words)} → ${fmtNum(after.stats.words)}`,
+    );
+    console.log(`  成稿：${outFile}`);
+
+    const reportFile = outFile.replace(/\.[^.]+$/, '') + '.report.md';
+    writeText(reportFile, renderReport({ file, mode, before, after, applied, parsed, sv, out, compact, unmatched }));
+
+    results.push({
+      file,
+      outFile,
+      reportFile,
+      scoreBefore: before.score,
+      scoreAfter: after.score,
+      units: units.length,
+      selected: selected.length,
+      applied: applied.applied.length,
+      rejected: applied.rejected.length,
+      wordsBefore: before.stats.words,
+      wordsAfter: after.stats.words,
+      usage: out.usage,
+    });
+  }
+
+  console.log(paint(c.bold)('\n=== 本次账单 ==='));
+  console.log('  ' + meter.format());
+  if (flags.json) console.log('\n' + JSON.stringify({ results, usage: meter.toJSON() }, null, 2));
+}
+
+function resolveOutPath(outFlag, file, mode) {
+  const dir = path.dirname(file);
+  const base = path.basename(file, path.extname(file));
+  const defaultName = `${base}.${mode === 'deslop' ? 'fixed' : mode}.txt`;
+  if (!outFlag) return path.join(dir, defaultName);
+  const st = fs.existsSync(outFlag) ? fs.statSync(outFlag) : null;
+  if (st && st.isDirectory()) return path.join(outFlag, defaultName);
+  // 没有扩展名（或结尾是斜杠）时当成目录/前缀，避免把成稿写到一个无后缀的名字上找不到
+  if (!path.extname(outFlag)) return path.join(dir, `${path.basename(outFlag)}.txt`);
+  return outFlag;
+}
+
+function renderReport({ file, mode, before, after, applied, parsed, sv, out, compact, unmatched }) {
+  const L = [];
+  L.push(`# dsnovel 改写报告`);
+  L.push('');
+  L.push(`- 原文：\`${file}\``);
+  L.push(`- 模式：${mode}${compact ? '（整篇混排）' : '（单元编号）'}`);
+  L.push(`- 本地检测：score ${before.score}（${before.level}）→ ${after.score}（${after.level}）`);
+  L.push(`- 字数：${before.stats.words} → ${after.stats.words}`);
+  L.push(`- 省 token：${sv.note}`);
+  L.push(`- 采纳 ${applied.applied.length} 段 / 拒绝 ${applied.rejected.length} 段${parsed.error ? `（解析告警：${parsed.error}）` : ''}`);
+  if (unmatched && unmatched.length) L.push(`- 未对上原文的返回段：${unmatched.length} 段（相似度不足，已丢弃）`);
+  if (out && out.usage) L.push(`- tokens：输入 ${out.usage.input ?? '-'} / 输出 ${out.usage.output ?? '-'}`);
+  L.push('');
+  if (before.suggestions.length) {
+    L.push('## 本地诊断建议');
+    for (const s of before.suggestions) L.push(`- ${s}`);
+    L.push('');
+  }
+  L.push('## 逐段改动');
+  for (const a of applied.applied) {
+    L.push(`### 第 ${a.line} 行（长度比 ${a.ratio}）`);
+    L.push('**原**：');
+    L.push('');
+    L.push(a.before);
+    L.push('');
+    L.push('**改**：');
+    L.push('');
+    L.push(a.after);
+    L.push('');
+  }
+  if (applied.rejected.length) {
+    L.push('## 未采纳');
+    for (const r of applied.rejected) L.push(`- 单元 ${r.i ?? '-'}：${r.why}`);
+    L.push('');
+  }
+  return L.join('\n');
+}
+
+// ------------------------------------------------------------------ diff
+
+function cmdDiff(files) {
+  const [a, b] = files;
+  if (!a || !b) {
+    console.error('用法：node cli.mjs diff <before> <after>');
+    process.exit(2);
+  }
+  const ra = analyze(readText(a));
+  const rb = analyze(readText(b));
+  console.log(paint(c.bold)('dsnovel diff'));
+  console.log(`  ${a}: score=${ra.score} ${levelTag(ra.level)} words=${ra.stats.words}`);
+  console.log(`  ${b}: score=${rb.score} ${levelTag(rb.level)} words=${rb.stats.words}`);
+  const d = ra.score - rb.score;
+  console.log(`  AI 味 ${d > 0 ? paint(c.green)(`下降 ${d}`) : d < 0 ? paint(c.red)(`上升 ${-d}`) : '不变'}`);
+  const fa = new Set(ra.spans.map((s) => s.text));
+  const gone = [...fa].filter((t) => !rb.spans.some((s) => s.text === t));
+  if (gone.length) {
+    console.log(paint(c.dim)('  已消失的高危片段：'));
+    for (const t of gone.slice(0, 10)) console.log('    - ' + JSON.stringify(t.slice(0, 30)));
+  }
+}
+
+// ------------------------------------------------------------------ 其它
+
+function cmdProviders(flags) {
+  console.log(paint(c.bold)('provider'.padEnd(12) + '默认模型'.padEnd(26) + '环境变量'));
+  for (const [name, def] of Object.entries(PROVIDERS)) {
+    console.log(name.padEnd(12) + String(def.model || '-').padEnd(26) + (def.envKeys || []).join(' / '));
+  }
+  const r = resolveProvider({ apiKey: flags.key, provider: flags.provider });
+  console.log('');
+  console.log(`当前解析结果：provider=${r.name} model=${r.model} baseUrl=${r.baseUrl || '(缺)'} key=${r.key ? '已找到' : '未找到'}`);
+  if (!r.key) {
+    console.log(paint(c.dim)('未找到 key 时也可以先用 check / dry-run 跑通流程，不消耗任何 token。'));
+  }
+}
+
+function cmdCost(flags) {
+  const input = Number(flags.in || 0);
+  const output = Number(flags['out-tokens'] || flags.out || 0);
+  const r = resolveProvider({ provider: flags.provider, model: flags.model });
+  const est = estimateCost({ input, output, provider: r.name, model: r.model });
+  console.log(`provider=${r.name} model=${r.model}`);
+  console.log(`输入 ${fmtNum(input)} tokens + 输出 ${fmtNum(output)} tokens`);
+  console.log(est.known ? `估算 ${est.currency} ${est.cost.toFixed(4)}` : '该模型没有内置价目表，无法估算');
+  // 说清楚是按模型名精确命中的，还是退回 provider 家族价估的（自己填 baseUrl 的中转端点常见）
+  if (est.known && est.priceBy === 'provider') {
+    console.log(paint(c.dim)(`注：模型名不在价目表里，金额是按「${est.priceKey}」家族的价估的，可能不准`));
+  } else if (est.known) {
+    console.log(paint(c.dim)(`单价来源：模型「${est.priceKey}」`));
+  }
+  if (!est.known) console.log(paint(c.dim)('内置价目表覆盖：' + Object.keys(PRICE_TABLE).slice(0, 12).join(', ') + ' ...'));
+}
+
+// ------------------------------------------------------------------ main
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const isHelpWord = (s) => s === 'help' || s === '-h' || s === '--help';
+  let cmd = argv[0];
+  let rest = argv.slice(1);
+  // 允许 `dsnovel help`、`dsnovel --help`、`dsnovel <cmd> --help` 三种写法
+  if (cmd !== undefined && isHelpWord(cmd)) {
+    cmd = 'help';
+    rest = [];
+  }
+  const flags = parseArgs(rest);
+  const files = flags._;
+
+  if (!cmd || cmd === 'help' || flags.help || flags.h) {
+    console.log(HELP);
+    return;
+  }
+  switch (cmd) {
+    case 'check':
+      return cmdCheck(files, flags);
+    case 'deslop':
+    case 'expand':
+    case 'hook':
+      return cmdRewrite(cmd, files, flags);
+    case 'diff':
+      return cmdDiff(files);
+    case 'providers':
+      return cmdProviders(flags);
+    case 'cost':
+      return cmdCost(flags);
+    default:
+      console.error(`未知命令：${cmd}\n`);
+      console.log(HELP);
+      process.exit(2);
+  }
+}
+
+main().catch((err) => {
+  console.error(paint(c.red)(`dsnovel 执行失败：${err && err.stack ? err.stack : err}`));
+  process.exit(1);
+});

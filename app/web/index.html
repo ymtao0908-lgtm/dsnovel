@@ -1,0 +1,1460 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>小说去 AI 味 · 本地工作台</title>
+<style>
+  /* 两套配色：默认白天（白底）。想切回来就给 <html> 加 data-theme="dark"。
+     规矩：颜色一律走变量，别在规则里写死色值 —— 写死的那种一切主题就花。 */
+  :root{
+    --bg:#ffffff; --bg2:#f7f8fa; --bg3:#f2f4f7; --line:#e4e7ed; --line2:#ccd3dd;
+    --fg:#1f2430; --fg2:#59617a; --fg3:#8a92a3;
+    --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; --acc:#2563eb; --acc2:#7c3aed;
+    --okfg:#1a7f37; --warnfg:#8f6100; --badfg:#bc1c2b; --infofg:#1d4ed8;
+    --okbg:#e9f7ee; --warnbg:#fff8e1; --badbg:#fdeceb; --infobg:#eaf1fe;
+    --okline:#a9d8b8; --warnline:#ecd48f; --badline:#f2b8b5; --infoline:#b3cdf5;
+    --hover:#e9ecf2; --hoverline:#c3cbd8; --sel:#eaf1fe; --selline:#9dc0f5;
+    --input:#ffffff; --pre:#f4f6f9;
+    --scroll:#ccd3de; --scrollhover:#aeb7c4;
+    --primary:linear-gradient(180deg,#3b82f6,#2563eb); --primaryline:#3b82f6;
+    --primaryhover:linear-gradient(180deg,#4c8df7,#3b82f6);
+    --track:linear-gradient(90deg,#a9d8b8,#ecd48f,#f2b8b5); --trackdot:#334155;
+    --dot:0 0 6px rgba(0,0,0,.35);
+    --shadow:0 20px 60px rgba(15,23,42,.18); --backdrop:rgba(15,23,42,.35);
+    --font:"Microsoft YaHei","PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+    --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+  }
+  html[data-theme="dark"]{
+    --bg:#0f1115; --bg2:#161a21; --bg3:#1d222b; --line:#2a303b; --line2:#39404d;
+    --fg:#e7ebf2; --fg2:#9aa4b6; --fg3:#6b7484;
+    --ok:#3fb950; --warn:#d29922; --bad:#f85149; --acc:#5b9dff; --acc2:#7c5cff;
+    --okfg:#8ce39a; --warnfg:#ffd479; --badfg:#ffb4b0; --infofg:#9ad0ff;
+    --okbg:#122016; --warnbg:#241c0c; --badbg:#201314; --infobg:#101d2b;
+    --okline:#2c5c34; --warnline:#6b5220; --badline:#5a2d2d; --infoline:#29506f;
+    --hover:#262d38; --hoverline:#4a5262; --sel:#141d2b; --selline:#2f4d78;
+    --input:#1d222b; --pre:#12151a;
+    --scroll:#333b48; --scrollhover:#445063;
+    --primary:linear-gradient(180deg,#4a7fe8,#3d6fd4); --primaryline:#5b8bec;
+    --primaryhover:linear-gradient(180deg,#5b8fef,#4a7fe8);
+    --track:linear-gradient(90deg,#2c5c34,#6b5220,#6b2c2c); --trackdot:#ffffff;
+    --dot:0 0 6px rgba(255,255,255,.7);
+    --shadow:0 20px 60px rgba(0,0,0,.6); --backdrop:rgba(0,0,0,.55);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:14px;overflow:hidden}
+  button{font-family:inherit;font-size:13px;color:var(--fg);background:var(--bg3);border:1px solid var(--line2);
+    border-radius:6px;padding:6px 12px;cursor:pointer;transition:.15s}
+  button:hover:not(:disabled){background:var(--hover);border-color:var(--hoverline)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--primary);border-color:var(--primaryline);color:#fff;font-weight:600}
+  button.primary:hover:not(:disabled){background:var(--primaryhover)}
+  button.ghost{background:transparent;border-color:var(--line)}
+  button.danger{color:var(--badfg);border-color:var(--badline)}
+  input,select,textarea{font-family:inherit;font-size:13px;color:var(--fg);background:var(--input);
+    border:1px solid var(--line2);border-radius:6px;padding:6px 8px;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--acc)}
+  ::-webkit-scrollbar{width:11px;height:11px}
+  ::-webkit-scrollbar-thumb{background:var(--scroll);border-radius:6px;border:3px solid var(--bg)}
+  ::-webkit-scrollbar-thumb:hover{background:var(--scrollhover)}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  #app{display:flex;flex-direction:column;height:100vh}
+  header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--bg2);
+    border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+  header h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.3px}
+  header h1 small{color:var(--fg3);font-weight:400;font-size:12px;margin-left:8px}
+  .grow{flex:1}
+  .badge{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--fg2)}
+  .badge.on{color:var(--okfg);border-color:var(--okline);background:var(--okbg)}
+  .badge.off{color:var(--badfg);border-color:var(--badline);background:var(--badbg)}
+
+  main{flex:1;display:flex;min-height:0}
+  #left{flex:1;display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line)}
+  #bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg2);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  #editor{position:relative;flex:1;min-height:0;overflow:hidden}
+  #hl,#ta{position:absolute;inset:0;margin:0;padding:16px 18px;font-family:var(--font);
+    font-size:15px;line-height:1.9;white-space:pre-wrap;word-wrap:break-word;word-break:break-word;
+    overflow-wrap:break-word;border:0;letter-spacing:0}
+  #hl{color:var(--fg);overflow:auto;pointer-events:none;z-index:1}
+  #ta{background:transparent;color:transparent;caret-color:var(--acc);resize:none;outline:none;z-index:2;overflow:auto}
+  #ta::selection{background:rgba(91,157,255,.32)}
+  #hl mark{background:transparent;border-radius:3px;padding:1px 0}
+  #hl mark.high{background:rgba(248,81,73,.30);box-shadow:inset 0 -2px 0 var(--bad)}
+  #hl mark.mid{background:rgba(210,153,34,.28);box-shadow:inset 0 -2px 0 var(--warn)}
+  #hl mark.low{background:rgba(91,157,255,.18);box-shadow:inset 0 -2px 0 rgba(91,157,255,.7)}
+  #hl mark.info{background:rgba(124,92,255,.16);box-shadow:inset 0 -2px 0 rgba(124,92,255,.6)}
+  #hl mark.para{background:rgba(210,153,34,.10)}
+  #foot{display:flex;gap:16px;align-items:center;padding:6px 14px;background:var(--bg2);
+    border-top:1px solid var(--line);color:var(--fg3);font-size:12px;flex:0 0 auto;flex-wrap:wrap}
+
+  #right{width:392px;flex:0 0 392px;display:flex;flex-direction:column;background:var(--bg2);min-height:0}
+  #score{padding:16px 18px 14px;border-bottom:1px solid var(--line)}
+  .scoreline{display:flex;align-items:baseline;gap:10px}
+  .scoreline .num{font-size:44px;font-weight:700;line-height:1;font-family:var(--mono);letter-spacing:-2px}
+  .scoreline .lv{font-size:13px;padding:3px 10px;border-radius:99px;font-weight:600}
+  .lv.clean{color:var(--okfg);background:var(--okbg);border:1px solid var(--okline)}
+  .lv.light{color:var(--infofg);background:var(--infobg);border:1px solid var(--infoline)}
+  .lv.medium{color:var(--warnfg);background:var(--warnbg);border:1px solid var(--warnline)}
+  .lv.heavy{color:var(--badfg);background:var(--badbg);border:1px solid var(--badline)}
+  .scoretip{color:var(--fg3);font-size:12px;margin-top:6px}
+  .track{height:7px;border-radius:99px;background:var(--track);margin-top:12px;position:relative}
+  .track i{position:absolute;top:-3px;width:3px;height:13px;background:var(--trackdot);border-radius:2px;box-shadow:var(--dot)}
+  .breaks{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:12px;font-size:12px}
+  .breaks div{display:flex;justify-content:space-between;color:var(--fg2)}
+  .breaks b{font-family:var(--mono);color:var(--fg);font-weight:600}
+
+  .panel{flex:1;overflow:auto;min-height:0}
+  .sect{padding:12px 18px;border-bottom:1px solid var(--line)}
+  .sect h3{margin:0 0 8px;font-size:12px;color:var(--fg3);font-weight:600;letter-spacing:.5px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:12px;padding:2px 8px;border-radius:6px;background:var(--bg3);border:1px solid var(--line);
+    color:var(--fg2);cursor:pointer}
+  .chip:hover{border-color:var(--acc);color:var(--fg)}
+  .chip b{color:var(--badfg);font-family:var(--mono)}
+  .unit{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border-radius:6px;cursor:pointer;border:1px solid transparent}
+  .unit:hover{background:var(--bg3)}
+  .unit.sel{background:var(--sel);border-color:var(--selline)}
+  .unit input{margin-top:3px;accent-color:var(--acc)}
+  .unit .info{flex:1;min-width:0}
+  .unit .l1{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--fg2)}
+  .unit .sc{font-family:var(--mono);font-weight:700;color:var(--warnfg)}
+  /* display:block 是必需的：l2 是 <span>，inline 元素上 text-overflow/overflow 不生效，
+     文字会直接顶出面板（实测右侧列表预览被截断且没有省略号）。 */
+  .unit .l2{display:block;color:var(--fg3);font-size:12px;margin-top:2px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  ul.sug{margin:0;padding-left:18px;color:var(--fg2);font-size:12.5px;line-height:1.7}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12.5px;color:var(--fg2)}
+  .kv b{color:var(--fg);font-family:var(--mono);font-weight:600}
+
+  #log{flex:0 0 auto;max-height:34%;overflow:auto;border-top:1px solid var(--line);padding:10px 18px;
+    font-size:12.5px;line-height:1.75;color:var(--fg2);background:var(--bg)}
+  #log .t{color:var(--fg3)}
+  #log .ok{color:var(--okfg)} #log .bad{color:var(--badfg)} #log .warn{color:var(--warnfg)} #log .hi{color:var(--infofg)}
+  #log pre{white-space:pre-wrap;word-break:break-all;background:var(--pre);border:1px solid var(--line);
+    border-radius:6px;padding:8px;font-family:var(--mono);font-size:11.5px;max-height:130px;overflow:auto}
+
+  /* 复制/导出工具条 + 段落筛选条 */
+  #tools,#filterbar{display:flex;align-items:center;gap:8px;padding:0 12px 8px;flex-wrap:wrap}
+  #filterbar{padding:0 0 10px;border-bottom:1px solid var(--line);margin-bottom:8px}
+  #q{flex:1;min-width:110px;padding:5px 8px;font-size:12.5px}
+  .mini{font-size:11.5px;padding:3px 8px;border-radius:5px}
+  .mini.on{border-color:var(--acc);color:var(--acc);background:var(--sel)}
+  .chips .chip.act{border-color:var(--acc);color:var(--fg)}
+  .chip small{color:var(--fg3);font-size:11px}
+  .tidyrule{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)}
+  .tidyrule input{margin-top:3px;accent-color:var(--acc)}
+  .tidyrule .tt{flex:1;font-size:12.5px}
+  .tidyrule .tt i{display:block;color:var(--fg3);font-size:11.5px;font-style:normal;margin-top:2px;line-height:1.6}
+  .tidyrule .n{font-family:var(--mono);font-size:12px;color:var(--warnfg);white-space:nowrap}
+  .tidyrule .n.zero{color:var(--fg3)}
+  .tidyrule .n.ok{color:var(--okfg)}
+  .smp{font-family:var(--mono);font-size:11px;color:var(--fg3);margin-top:2px}
+  .smp s{color:var(--badfg);text-decoration-color:rgba(207,34,46,.45)}
+  .smp b{color:var(--okfg);font-weight:400}
+
+  dialog{background:var(--bg2);color:var(--fg);border:1px solid var(--line2);border-radius:10px;
+    padding:0;width:min(620px,92vw);box-shadow:var(--shadow)}
+  dialog::backdrop{background:var(--backdrop)}
+  dialog .dh{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:600}
+  dialog .db{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+  dialog .df{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+  .row{display:flex;gap:10px;align-items:center}
+  .row label{flex:0 0 96px;color:var(--fg2);font-size:13px}
+  .row input,.row select{flex:1}
+  .field{display:flex;flex-direction:column;gap:5px}
+  .field label{color:var(--fg2);font-size:12.5px}
+  .hint{color:var(--fg3);font-size:12px;line-height:1.7}
+  .hint code{background:var(--bg3);padding:1px 5px;border-radius:4px;font-family:var(--mono);font-size:11.5px}
+  details summary{cursor:pointer;color:var(--fg2);font-size:12.5px}
+  details p{color:var(--fg3);font-size:12.5px;line-height:1.8;margin:8px 0 0}
+  #busy{display:none;align-items:center;gap:8px;color:var(--fg2);font-size:13px}
+  #busy.on{display:flex}
+  .spin{width:14px;height:14px;border:2px solid var(--line2);border-top-color:var(--acc);border-radius:50%;
+    animation:sp .8s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>小说去 AI 味<small>本地工作台 · 零依赖</small></h1>
+    <span class="badge" id="engine">检测引擎就绪</span>
+    <span class="badge" id="prov">模型未配置</span>
+    <div class="grow"></div>
+    <span id="busy"><i class="spin"></i><span id="busyTxt">处理中…</span></span>
+    <button class="ghost" id="btnOpenFile">打开文件</button>
+    <button class="ghost" id="btnSaveAs">另存为</button>
+    <button class="ghost" id="btnCost" title="看这一轮运行和历次改写花了多少 token、多少钱">💰 费用明细</button>
+    <button id="btnCfg">设置（API Key）</button>
+    <button class="ghost" id="btnTheme" title="现在是白底，点一下换成夜间配色">🌙 夜间</button>
+    <button class="ghost" id="btnHelp">AI 味自查表</button>
+    <button class="ghost" id="btnQuit" title="关掉后台的工作台（想再用就双击桌面的「小说去AI味」）">退出</button>
+  </header>
+
+  <main>
+    <section id="left">
+      <div id="bar">
+        <button class="primary" id="btnCheck">检测 AI 味</button>
+        <select id="mode" title="润色模式">
+          <option value="deslop">去 AI 味（改写命中段）</option>
+          <option value="expand">扩写加料（加细节/对话）</option>
+          <option value="hook">加钩子（章末更抓人）</option>
+        </select>
+        <button class="primary" id="btnRewrite">开始改写</button>
+        <button id="rewriteFallback" style="display:none;border-color:var(--acc);color:var(--acc)" title="Key 用不了，改走免 Key 模式">➜ 改走免 Key 模式</button>
+        <button id="rewriteForce" style="display:none" title="整篇 AI 味本来就很低时，本地会先拦一下不让你花钱；确实想整篇过一遍就点这里">AI 味低也照改</button>
+        <button id="btnPrompt" title="不花 API 钱：导出提示词，丢进 DSH/任意聊天窗口跑，再把回复贴回来">复制提示词（免 Key）</button>
+        <span style="width:8px"></span>
+        <label style="color:var(--fg3);font-size:12px">门槛 <b id="lblMin" style="color:var(--fg)">1.5</b></label>
+        <input type="range" id="minScore" min="0.5" max="8" step="0.5" value="1.5" style="width:86px;padding:0" />
+        <label style="color:var(--fg3);font-size:12px">段数 <b id="lblMax" style="color:var(--fg)">40</b></label>
+        <input type="range" id="maxUnits" min="4" max="120" step="2" value="40" style="width:86px;padding:0" />
+        <div class="grow"></div>
+        <button class="ghost" id="btnSelAll" title="全选/取消命中段">全选命中</button>
+      </div>
+      <div id="tools">
+        <span style="color:var(--fg3);font-size:11.5px">复制／导出：</span>
+        <button class="ghost mini" id="btnCopyAll" title="把编辑区全文复制到剪贴板">📋 复制全文</button>
+        <button class="ghost mini" id="btnCopySel" title="只复制当前选中的命中段落（按段落切好，方便贴给模型）">📋 复制选中段</button>
+        <button class="ghost mini" id="btnCopyFix" title="复制最近一次模型改写后、还没采纳的稿子">📋 复制改稿</button>
+        <span style="width:6px"></span>
+        <button class="ghost mini" id="btnDownload" title="存成 .txt 文件（浏览器下载，随时能用）">⬇ 另存为文件</button>
+        <button class="ghost mini" id="btnSaveBack" title="覆盖保存到「打开文件」时那个原路径（会先弹确认）">💾 保存回原文件</button>
+        <button class="ghost mini" id="btnChunks" title="按章节把全文切成多个小文件，方便一章一章喂给 AI">✂ 拆分成多章</button>
+        <span style="width:6px"></span>
+        <button class="ghost mini" id="btnTidy" title="纯本地整理：标点、空格、引号、省略号 —— 不花 token">🧹 一键文字体检</button>
+      </div>
+      <div class="row" style="padding:0 0 8px">
+        <button class="ghost" id="btnUndo" disabled title="Ctrl+Z">↶ 撤销</button>
+        <button class="ghost" id="btnRedo" disabled title="Ctrl+Y">↷ 重做</button>
+        <button class="ghost" id="btnSnaps" title="每 5 分钟自动留一份带时间戳的快照，改坏了能翻回来">⏱ 历史快照</button>
+        <span id="fHist" style="color:var(--fg3);font-size:11.5px">可撤销 0 步</span>
+        <div class="grow"></div>
+        <button class="ghost danger" id="btnClear">清空</button>
+      </div>
+      <div id="editor">
+        <div id="hl"></div>
+        <textarea id="ta" spellcheck="false" placeholder="把小说正文贴到这里，或点右上角「打开文件」／直接把 .txt 拖进来。
+
+只有命中的段落会被送去改写，其余原文不动 —— 这就是省 token 的关键。"></textarea>
+      </div>
+      <div id="foot">
+        <span id="fWords">0 字</span><span id="fParas">0 段</span><span id="fSent">0 句</span>
+        <span id="fSel">选中命中 0 段</span><span id="fCost" style="margin-left:auto"></span>
+      </div>
+    </section>
+
+    <aside id="right">
+      <div id="score">
+        <div class="scoreline">
+          <span class="num" id="sNum">–</span>
+          <span class="lv clean" id="sLv" style="display:none">–</span>
+          <div class="grow"></div>
+          <span class="scoretip" id="sConf"></span>
+        </div>
+        <div class="scoretip">AI 味分数：<b>0~100，越高越像 AI 写的</b>（0=干净，70+ 重度）</div>
+        <div class="track"><i id="sMark" style="left:0"></i></div>
+        <div class="breaks" id="sBreaks"></div>
+      </div>
+      <div class="panel">
+        <div class="sect">
+          <h3>高频 AI 味词（点一下：定位到第一个／再点：整篇替换）</h3>
+          <div class="chips" id="topWords"><span class="hint">先点「检测 AI 味」</span></div>
+          <p class="hint" style="margin-top:8px">点词 → 跳到正文里第一处；<b>再点一次同一个词</b> → 弹框整篇替换（本地替换，可撤销，不花 token）。</p>
+        </div>
+        <div class="sect">
+          <h3>命中段落 <span id="unitCount" style="color:var(--fg3);font-weight:400"></span></h3>
+          <div id="filterbar">
+            <input id="q" placeholder="搜段落（按内容或段号，如 12）" />
+            <button class="ghost mini" id="fAll" title="显示全部命中段">全部</button>
+            <button class="ghost mini" id="fSel" title="只显示已勾选的段">已选</button>
+            <button class="ghost mini" id="fTop" title="只显示分值最高的 15 段（先改最像 AI 的）">最高分</button>
+            <select id="fSort" class="mini" title="排序方式">
+              <option value="score">按分值高→低</option>
+              <option value="line">按段号顺序</option>
+            </select>
+            <div class="grow"></div>
+            <button class="ghost mini" id="btnSelTop" title="自动勾选分值最高的若干段（按右侧「段数」上限）">自动选高分</button>
+            <button class="ghost mini" id="btnSelNone" title="取消全部勾选">清空勾选</button>
+          </div>
+          <div id="units"><p class="hint">还没有检测结果。</p></div>
+        </div>
+        <div class="sect">
+          <h3>改法建议</h3>
+          <ul class="sug" id="sugs"><li class="hint">—</li></ul>
+        </div>
+        <div class="sect">
+          <h3>文本体检</h3>
+          <div class="kv" id="kv"></div>
+        </div>
+      </div>
+      <div id="log"><span class="t">就绪。</span></div>
+    </aside>
+  </main>
+</div>
+
+<dialog id="dlgCfg">
+  <form method="dialog">
+    <div class="dh">模型设置</div>
+    <div class="db">
+      <div class="row">
+        <label>服务商</label>
+        <select id="cProvider">
+          <option value="deepseek">DeepSeek（推荐，便宜）</option>
+          <option value="gemini">Google Gemini</option>
+          <option value="claude">Anthropic Claude</option>
+          <option value="openai">OpenAI 兼容端点</option>
+        </select>
+      </div>
+      <div class="row"><label>模型名</label><input id="cModel" placeholder="留空用默认，如 deepseek-chat" /></div>
+      <div class="row"><label>Base URL</label><input id="cBaseUrl" placeholder="留空用默认；兼容端点必填" /></div>
+      <div class="row"><label>API Key</label><input id="cKey" type="password" placeholder="sk-...（只存在本机 config.json）" /></div>
+      <div class="row"><label>单次字数</label><input id="cBudget" type="number" min="500" step="500" /></div>
+      <div class="row"><label>采样温度</label><input id="cTemp" type="number" min="0" max="2" step="0.05" /></div>
+      <p class="hint">
+        Key 也可以走环境变量：<code>DEEPSEEK_API_KEY</code> / <code>DSNOVEL_API_KEY</code> / <code>GEMINI_API_KEY</code> / <code>ANTHROPIC_API_KEY</code>。<br>
+        本工具不转发、不上传你的正文，只在你点「开始改写」时把<span style="color:var(--fg)">命中段落</span>发给上面这个服务商。
+      </p>
+      <p class="hint" id="cfgStatus"></p>
+    </div>
+    <div class="df">
+      <button id="cProbe" value="probe" style="margin-right:auto">测试连接</button>
+      <button value="cancel">取消</button><button class="primary" id="cSave" value="save">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgHelp">
+  <form method="dialog">
+    <div class="dh">人工自查：AI 味最重的 7 个特征</div>
+    <div class="db">
+      <ol class="sug" style="font-size:13px;line-height:1.9">
+        <li><b>高频词刷屏</b>：仿佛、似乎、缓缓、微微、不禁、一抹、氤氲、眸子、嘴角勾起……</li>
+        <li><b>句式过于工整</b>：每段都是 3~4 句，长句都差不多长，段落也都差不多长。</li>
+        <li><b>排比三连</b>：喜欢「不是……而是……」「既……又……」「是……是……也是……」。</li>
+        <li><b>段尾必拔高</b>：每段最后一句都要升华一下、总结一下、留一句金句。</li>
+        <li><b>情绪直给</b>：直接写「心中涌起一股暖流」，而不是用动作、对话、身体反应演出来。</li>
+        <li><b>信息平均分配</b>：处处详略均匀，没有闲笔、没有废话——真人的稿子会有偏科和冗余。</li>
+        <li><b>人人金句</b>：所有角色说话都很有水平，连反派都条理清晰。</li>
+      </ol>
+      <p class="hint">
+        工具只能替你量化第 1、2、3 条（词频、句式方差、排比），以及长文没对话、标点习惯这类机械特征。
+        <b>第 4~7 条请看出来再让模型改</b>——所以「改法建议」和改写模式（扩写/加钩子）比单纯调分数更管用。
+      </p>
+      <p class="hint">
+        别指望「过朱雀/AIGC 检测」：同义词替换器只能骗词频检测；本工具的取向是<b>让文本读起来像人写的</b>，不是对抗检测器。
+        另外温度别调低（建议 0.9~1.0），调低只会更像 AI。
+      </p>
+      <p class="hint">
+        短稿（&lt;800 字）省不了 token：prompt 里系统提示占比高，界面会如实打印「多 X%」。
+      </p>
+    </div>
+    <div class="df"><button class="primary" value="ok">知道了</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgPrompt">
+  <form method="dialog">
+    <div class="dh">免 Key 模式：把提示词交给任意聊天窗口</div>
+    <div class="db">
+      <p class="hint" id="pgInfo"></p>
+      <div class="field">
+        <label>① 复制下面整段，发给你在用的聊天窗口（DSH / DeepSeek / 网页版都行）</label>
+        <textarea id="pgText" readonly style="height:190px;font-family:var(--mono);font-size:11.5px;line-height:1.6"></textarea>
+      </div>
+      <div class="row" style="justify-content:flex-end">
+        <button id="pgCopy">复制提示词</button>
+      </div>
+      <div class="field">
+        <label>② 把模型回的 JSON 整段贴回来（本地负责回填、复检分数）</label>
+        <textarea id="pgReply" placeholder='[{"i":12,"t":"改写后的整段文字"}, ...]' style="height:110px;font-family:var(--mono);font-size:11.5px"></textarea>
+        <div class="row" style="justify-content:flex-end"><button id="pgSkel">填入骨架（只填编号，你把 t 粘进去）</button></div>
+      </div>
+    </div>
+    <div class="df">
+      <button value="cancel">关闭</button>
+      <button class="primary" id="pgApply" value="apply">回填到正文</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgDiff">
+  <form method="dialog">
+    <div class="dh" id="dfTitle">改写结果</div>
+    <div class="db" id="dfBody" style="max-height:60vh;overflow:auto"></div>
+    <div class="df">
+      <button value="cancel">放弃</button>
+      <button class="primary" id="dfApply" value="apply">替换正文</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgTidy">
+  <form method="dialog">
+    <div class="dh">一键文字体检 <span class="hint" style="font-weight:400">纯本地整理 · 不联网 · 不花 token</span></div>
+    <div class="db">
+      <p class="hint" id="tdInfo"></p>
+      <div id="tdList" style="max-height:46vh;overflow:auto"></div>
+      <p class="hint">勾掉不想动的规则，点「执行整理」就替换正文；不满意直接 <code>Ctrl+Z</code> 撤销。引号成对性只检查、不改。</p>
+    </div>
+    <div class="df">
+      <button value="cancel">关闭</button>
+      <button id="tdRescan">重新扫描</button>
+      <button class="primary" id="tdApply" value="apply">执行整理</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgCost">
+  <form method="dialog">
+    <div class="dh">费用明细 <span class="hint" style="font-weight:400">只统计真正调用过模型的次数（本地检测、文字体检、复制提示词都不花钱）</span></div>
+    <div class="db">
+      <p class="hint" id="ctInfo">正在读取…</p>
+      <div id="ctBody" style="max-height:56vh;overflow:auto"></div>
+      <p class="hint" id="ctNote"></p>
+    </div>
+    <div class="df">
+      <button value="cancel">关闭</button>
+      <button id="ctRefresh">刷新</button>
+      <button id="ctReset" class="danger">清空流水</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgReplace">
+  <form method="dialog">
+    <div class="dh">整篇替换</div>
+    <div class="db">
+      <p class="hint" id="rpInfo"></p>
+      <div class="row"><label>查找</label><input id="rpFrom" /></div>
+      <div class="row"><label>替换为</label><input id="rpTo" placeholder="留空＝直接删掉" /></div>
+      <div id="rpPreview" class="hint" style="max-height:22vh;overflow:auto"></div>
+    </div>
+    <div class="df">
+      <button value="cancel">取消</button>
+      <button class="primary" id="rpGo" value="go">全部替换</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ta = $('ta'), hl = $('hl');
+
+/* -------- 撤销 / 重做 --------
+   故意放在改写逻辑之外：它们互相独立，不能再因为删一个重复的 handler 把这里带走。 */
+const HIST_MAX = 60;
+let hist = [{ text: ta.value, sel: new Set(), label: '初始状态', t: Date.now() }];
+let histAt = 0;
+/**
+ * 记一步历史。
+ * prevText：要记进历史的正文。默认取「当前正文」。
+ *   - 「改完再记」的地方（打开文件、拖入文件、清空）用默认值。
+ *   - 「先记再改」的地方（一键文字体检、整篇替换、应用改稿）必须显式传改之前的正文。
+ * force：强制记一笔，跳过「和上一版内容一样就别记」的判断。
+ *   「先记再改」的场景必须 force=true —— 因为传进来的就是「上一版本身」，
+ *   不 force 的话会被那个判断挡掉：看起来记了一笔，其实新内容压根没进历史，撤销键当场变灰。
+ *   这是实测踩到的真 bug（不是理论问题），修的时候绕了好几圈，别再改回去。
+ * name：这一步的「动作名」，撤销时显示「上一步：XX」。
+ */
+function pushHist(name, prevText, force){
+  const before = prevText === undefined ? ta.value : prevText;
+  const cur = hist[histAt];
+  if (!force && cur && cur.text === before) return false;   // 内容没变就不记，免得撤销键白按
+  hist = hist.slice(0, histAt + 1);
+  hist.push({ text: before, sel: new Set(state.selected), label: name || '编辑', t: Date.now() });
+  if (hist.length > HIST_MAX) hist = hist.slice(hist.length - HIST_MAX);
+  histAt = hist.length - 1;
+  syncHist();
+  return true;
+}
+/** 「先记再改」专用：在改动正文之前调用，把当前这一版存下来。 */
+function snapshot(name){ return pushHist(name, ta.value, true); }
+function undo(){
+  if (histAt <= 0) return log('已经到头了，没有更早的版本。', 'warn');
+  histAt--;
+  const h = hist[histAt];
+  ta.value = h.text; state.selected = new Set(h.sel);
+  state.pending = null;
+  doCheck(true); autoStash();
+  log(`已撤销到「${esc(h.label)}」（第 ${histAt + 1}/${hist.length} 步）`, 'hi');
+}
+function redo(){
+  if (histAt >= hist.length - 1) return log('已经是最新版本了。', 'warn');
+  histAt++;
+  const h = hist[histAt];
+  ta.value = h.text; state.selected = new Set(h.sel);
+  state.pending = null;
+  doCheck(true); autoStash();
+  log(`已重做到「${esc(h.label)}」（第 ${histAt + 1}/${hist.length} 步）`, 'hi');
+}
+function syncHist(){
+  $('btnUndo').disabled = histAt <= 0;
+  $('btnRedo').disabled = histAt >= hist.length - 1;
+  const el = $('histInfo') || $('fHist');
+  if (el){
+    // hist[histAt] 是「当前这一版」，它的 label 就是我上一步做的事
+    const act = hist[histAt] && hist[histAt].label;
+    el.textContent = `可撤销 ${histAt} 步` + (histAt > 0 && act ? `（上一步：${act}）` : '');
+  }
+}
+$('btnUndo').addEventListener('click', undo);
+$('btnRedo').addEventListener('click', redo);
+// 换了另一篇文章（打开文件 / 恢复草稿）时，历史必须归零重建。
+// 否则第一条记录还是「页面刚加载时的空内容」，用户按一次 Ctrl+Z 会把整篇稿子抹成空白。
+function resetHist(label){
+  hist = [{ text: ta.value, sel: new Set(), label: label || '初始状态', t: Date.now() }];
+  histAt = 0;
+  syncHist();
+}
+let state = { text:'', check:null, selected:new Set(), pending:null, original:null, cfg:null, dirty:false, promptPairs:[], hist:[], future:[],
+  // 下面这几项给「段落地板」的筛选/排序、以及「点两次词条 → 整篇替换」用
+  filter:'all', q:'', sort:'score', lastWord:'', origPath:null, tidy:null,
+  // costLine：脚注里那行「本轮已花 ¥x」，由 refreshCost() 填
+  costLine:'' };
+
+/* ------------------------------ 工具 ------------------------------ */
+function esc(s){ return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function log(html, cls){
+  const box = $('log');
+  const t = new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  box.insertAdjacentHTML('beforeend', `<div class="${cls||''}"><span class="t">${t}</span> ${html}</div>`);
+  box.scrollTop = box.scrollHeight;
+}
+function busy(on, txt){ $('busy').classList.toggle('on', !!on); if(txt) $('busyTxt').textContent = txt; }
+async function api(p, body){
+  const r = await fetch(p, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{}) });
+  const t = await r.text();
+  try { return JSON.parse(t); } catch { throw new Error(t.slice(0,300)); }
+}
+
+/* ----------------------- 费用明细（💰 面板） -----------------------
+   数据全部来自服务端记账（server.mjs 的 /api/usage）：
+   - 每次「开始改写」「测试连接」成功后都会往流水写一条真实 usage
+   - 本地检测 / 文字体检 / 复制提示词 都不调模型，因此不会出现在这里 */
+const fmtInt = (n) => (Number(n)||0).toLocaleString('zh-CN');
+const fmtMoney = (n) => '¥' + (Number(n)||0).toFixed(4);
+function costBar(a){
+  return `<b>${a.calls}</b> 次调用 · 输入 <b>${fmtInt(a.input)}</b>（缓存命中 ${fmtInt(a.cached)}）· 输出 <b>${fmtInt(a.output)}</b> · 合计 <b class="ok">${fmtMoney(a.cost)}</b>` +
+    (a.unpricedCalls ? ` <span class="warn">（${a.unpricedCalls} 次无价目表，未计入金额）</span>` : '');
+}
+async function refreshCost(){
+  let u;
+  try { u = await (await fetch('/api/usage')).json(); } catch { return null; }
+  if (!u || !u.ok) return null;
+  state.cost = u;
+  // 脚注那行：本次运行有调用就报「本轮…」；重启过（本次运行归零）但今天花过钱，就报「今天…」。
+  // 只要今天/累计有账，脚注就得给个能点的入口，否则用户会觉得费用功能消失了。
+  const ses = u.session || {};
+  const tod = u.today || {};
+  const allT = u.all || {};
+  state.costLine = ses.calls
+    ? `本轮已调模型 ${ses.calls} 次 · 输入 ${fmtInt(ses.input)} / 输出 ${fmtInt(ses.output)} tokens · ${fmtMoney(ses.cost)}`
+    : tod.calls
+      ? `今天已调模型 ${tod.calls} 次 · 输入 ${fmtInt(tod.input)} / 输出 ${fmtInt(tod.output)} tokens · ${fmtMoney(tod.cost)}`
+      : allT.calls
+        ? `累计已花 ${fmtMoney(allT.cost)}（${allT.calls} 次调用）· 点开看明细`
+        : '';
+  const n = tod.calls || 0;
+  const b = $('btnCost');
+  // 按钮上永远带个金额：只看「今天」的话，过了零点会退回光秃秃的按钮，
+  // 看起来就像费用功能没了（实测被这么问过）。今天没花就退而显示累计。
+  if (b) {
+    b.textContent = n
+      ? `💰 费用明细（今天 ${fmtMoney(tod.cost)}）`
+      : allT.calls
+        ? `💰 费用明细（累计 ${fmtMoney(allT.cost)}）`
+        : '💰 费用明细';
+  }
+  paint();
+  return u;
+}
+function renderCost(u){
+  const rows = u.entries.map((e)=>{
+    const when = new Date(e.t);
+    const hhmm = `${String(when.getMonth()+1).padStart(2,'0')}-${String(when.getDate()).padStart(2,'0')} ${String(when.getHours()).padStart(2,'0')}:${String(when.getMinutes()).padStart(2,'0')}`;
+    const kind = e.kind === 'probe' ? '测试连接' : (e.mode === 'expand' ? '扩写' : e.mode === 'hook' ? '加钩子' : '去AI味');
+    const mono = 'font-family:ui-monospace,Consolas,monospace;font-size:12px';
+    // applied=0 又花掉钱的调用：加个警示角标，鼠标悬停能看到原因。
+    // 必须带 why——真失败一定写了 why；旧流水里 applied=0 是 Number(数组) 记错的假象，不该标。
+    const dead = e.kind === 'rewrite' && e.applied === 0 && !!e.why;
+    const deadMark = dead
+      ? ` <span class="warn" title="${esc(e.why || '这次没有段落被采纳')}" style="cursor:help">⚠</span>`
+      : '';
+    return `<tr>
+      <td style="${mono};color:var(--fg3)">${hhmm}</td>
+      <td>${kind}${deadMark}</td>
+      <td style="${mono}">${esc(e.model || '?')}</td>
+      <td style="${mono};text-align:right">${fmtInt(e.input)}</td>
+      <td style="${mono};text-align:right">${fmtInt(e.output)}</td>
+      <td style="${mono};text-align:right;color:var(--fg3)">${fmtInt(e.cached)}</td>
+      <td style="${mono};text-align:right">${e.priced === false ? '<span class="warn">无价目</span>' : fmtMoney(e.cost)}</td>
+      <td style="${mono};text-align:right;color:var(--fg3)">${e.sentWords ? fmtInt(e.sentWords) : (e.kind === 'probe' ? '—' : '')}</td>
+    </tr>`;
+  }).join('');
+  $('ctInfo').innerHTML =
+    `今天：${costBar(u.today)}<br>本次运行：${costBar(u.session)}<br>累计（流水 ${u.ledgerCount} 条）：${costBar(u.all)}` +
+    // 白花的钱要单独摆出来：坏了也好、模型不听话也好，用户有权知道这笔钱没换来改动
+    (u.all.wastedCalls
+      ? `<br><span class="warn">其中 ${u.all.wastedCalls} 次改写一个字都没落地，白花 ${fmtMoney(u.all.wastedCost)}（明细里带 ⚠ 的行，鼠标移上去看原因）</span>`
+      : '') +
+    `<br>当前模型：<b>${esc(u.provider || '')} / ${esc(u.model || `（默认 ${esc(u.provider || '')}）`)}</b>` +
+    (u.price
+      ? ` · 单价（元/百万 tokens）输入 ${u.price.price.input} · 缓存输入 ${u.price.price.cachedInput} · 输出 ${u.price.price.output}` +
+        (u.price.by === 'model'
+          ? `（按模型「${esc(u.price.key)}」的价）`
+          : ` <span class="warn">（这个模型没有单独定价，按 ${esc(u.price.key)} 家族的价估的，金额可能不准）</span>`)
+      : ` · <span class="warn">这个模型不在价目表里，金额会记成 0</span>`);
+  const hist = u.entries.length
+    ? `<table style="width:100%;border-collapse:collapse">
+        <thead><tr>
+          <th style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)">时间</th>
+          <th style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)">动作</th>
+          <th style="text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)">模型</th>
+          <th style="text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)">输入</th>
+          <th style="text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)">输出</th>
+          <th style="text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)">缓存</th>
+          <th style="text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)">花费</th>
+          <th style="text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)">送出字数</th>
+        </tr></thead><tbody>${rows}</tbody></table>
+        <p class="hint">「送出字数」= 这次真正发给模型的字数（整篇字数远大于它，就是省下来的部分）。</p>`
+    : '<p class="hint">还没有调用过模型。用「开始改写」或设置里的「测试连接」成功跑一次，这里就会有记录。<b>本地检测、一键文字体检、复制提示词都不花 token，所以不会出现在这里。</b></p>';
+  const days = (u.days || []).length > 1
+    ? '<p class="hint">按天：' + u.days.map(d=>`${esc(d.date)} ${d.calls} 次 ${fmtMoney(d.cost)}`).join('　·　') + '</p>'
+    : '';
+  const modes = (u.modes || []).length
+    ? '<p class="hint">按动作：' + u.modes.map(m=>`${esc(m.name)} ${m.calls} 次 ${fmtMoney(m.cost)}`).join('　·　') + '</p>'
+    : '';
+  let files = `<p class="hint">保存在 <code>${esc(u.file || '')}</code>（关掉工作台也不会丢）。</p>`;
+  const last = (u.entries || [])[0];
+  if (last && last.totalWords && last.sentWords){
+    files += `<p class="hint">最近一次：全文 ${fmtInt(last.totalWords)} 字，只送了 <b>${fmtInt(last.sentWords)}</b> 字（${(last.sentWords / last.totalWords * 100).toFixed(1)}%）。</p>`;
+  }
+  $('ctBody').innerHTML = hist + days + modes + files;
+  $('ctNote').textContent = u.priceNote || '';
+}
+
+
+/* ------------------------- 高亮（与 textarea 对齐） ------------------------- */
+function render(){
+  const text = ta.value;
+  const c = state.check;
+  if (!c || !c.spans || !c.spans.length) { hl.innerHTML = esc(text) + '\n'; syncScroll(); return; }
+  const marks = [...c.spans].sort((a,b)=>a.start-b.start);
+  let out = '', pos = 0;
+  for (const s of marks){
+    if (s.start < pos) continue;
+    out += esc(text.slice(pos, s.start));
+    // severity 是 0.25/0.45/0.7/1.0 的数值（见 rules.mjs 的 SEVERITY），
+    // 必须映射成 CSS 类名；直接把数值当 class 会匹配不到 #hl mark.high/.mid/.low，高亮永远不显示。
+    const sv = Number(s.severity) || 0;
+    const cls = sv >= 0.9 ? 'high' : sv >= 0.6 ? 'mid' : sv >= 0.35 ? 'low' : 'info';
+    out += `<mark class="${cls}" title="${esc(s.rule)}">${esc(text.slice(s.start, s.end))}</mark>`;
+    pos = s.end;
+  }
+  out += esc(text.slice(pos));
+  hl.innerHTML = out + '\n';
+  syncScroll();
+}
+function syncScroll(){ hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; }
+ta.addEventListener('scroll', syncScroll);
+
+/* ------------------------------ 检测 ------------------------------ */
+let checkTimer = null;
+function scheduleCheck(delay){
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(()=>doCheck(), delay);
+}
+async function doCheck(silent){
+  const text = ta.value;
+  if (!text.trim()){ state.check = null; paintEmpty(); render(); return; }
+  if (text.length > 60000 && !silent){
+    log('正文超过 6 万字，暂停实时检测（以免打字卡顿）。点「检测 AI 味」手动跑一次。', 'warn');
+    return;
+  }
+  try{
+    const c = await api('/api/check', { text });
+    if (c.error){ log('检测失败：' + esc(c.error), 'bad'); return; }
+    if (ta.value !== text) return;        // 结果过期就丢，避免高亮错位
+    state.check = c;
+    if (!state.pending) state.selected = new Set();
+    paint();
+    render();
+  }catch(e){ log('检测出错：' + esc(e.message), 'bad'); }
+}
+function paintEmpty(){
+  $('sNum').textContent = '–'; $('sLv').style.display='none';
+  $('sMark').style.left = '0%'; $('sBreaks').innerHTML='';
+  $('topWords').innerHTML = '<span class="hint">先点「检测 AI 味」</span>';
+  $('units').innerHTML = '<p class="hint">还没有检测结果。</p>';
+  $('sugs').innerHTML = '<li class="hint">—</li>'; $('kv').innerHTML='';
+}
+function paint(){
+  const c = state.check; if (!c) return paintEmpty();
+  $('sNum').textContent = c.score;
+  const lvText = {clean:'干净 · 很像人写的', light:'轻度', medium:'中度', heavy:'重度 AI 味'}[c.level] || c.level;
+  const lv = $('sLv'); lv.textContent = lvText; lv.className = 'lv ' + c.level; lv.style.display='';
+  $('sNum').style.color = {clean:'var(--okfg)', light:'var(--infofg)', medium:'var(--warnfg)', heavy:'var(--badfg)'}[c.level];
+  $('sMark').style.left = Math.min(99, Math.max(0, c.score)) + '%';
+  $('sConf').textContent = (c.confidence < 1 ? '短文本，置信度较低（' + c.confidence + '）' : '') + ' · ' + c.ms + 'ms';
+  const b = c.breaks || {};
+  $('sBreaks').innerHTML = [
+    ['词库密度', (b.lexiconDensity||0).toFixed(1)],
+    ['结构规则', (b.structureDensity||0).toFixed(1)],
+    ['句式均匀', (b.uniformity||0).toFixed(1)],
+    ['标点习惯', (b.punctuation||0).toFixed(1)],
+    ['对话像解说', (b.dialogueScore||0).toFixed(1)],
+    ['命中词/结构', (c.lexiconHits||0) + ' / ' + (c.structureHits||0)],
+  ].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('');
+
+  $('topWords').innerHTML = (c.topWords && c.topWords.length)
+    ? c.topWords.map(w=>`<span class="chip" data-word="${esc(w.word)}">${esc(w.word)} <b>×${w.n}</b></span>`).join('')
+    : '<span class="hint">没有命中词库条目，结构问题见右下方建议。</span>';
+
+  $('unitCount').textContent = `（命中 ${c.units.length} 段，本次最多选 ${+$('maxUnits').value} 段）`;
+  renderUnits();
+
+  $('sugs').innerHTML = (c.suggestions && c.suggestions.length)
+    ? c.suggestions.map(s=>`<li>${esc(s)}</li>`).join('') : '<li class="hint">没什么要挑的。</li>';
+
+  const st = c.stats;
+  $('kv').innerHTML = [
+    ['字数', st.words], ['字符', st.chars], ['段落', st.paragraphs], ['句子', st.sentences],
+    ['平均句长', st.meanSentence], ['最长句', st.maxSentence],
+    ['句长变异', st.sentenceCv], ['段长变异', st.paragraphCv],
+    ['对话占比', (st.dialogueRatio*100).toFixed(1) + '%'],
+    ['前 10 高频字占比', (st.top10CharShare*100).toFixed(1) + '%'],
+    ['问号/感叹号每千字', st.quesPer1k + ' / ' + st.exclPer1k],
+  ].map(([k,v])=>`<span>${k}</span><b>${v}</b>`).join('');
+
+  foot();
+  syncHist();
+}
+function foot(){
+  const t = ta.value;
+  const c = state.check;
+  $('fWords').textContent = (c ? c.stats.words : 0) + ' 字';
+  $('fParas').textContent = (c ? c.stats.paragraphs : 0) + ' 段';
+  $('fSent').textContent = (c ? c.stats.sentences : 0) + ' 句';
+  const sel = state.selected.size;
+  const selWords = c ? c.units.filter(u=>state.selected.has(u.line)).reduce((a,u)=>a+u.words,0) : 0;
+  $('fSel').textContent = `选中命中 ${sel} 段（${selWords} 字）`;
+  const saveTxt = c && c.stats.words
+    ? `预计送出 ${selWords}/${c.stats.words} 字 = ${(selWords / c.stats.words * 100).toFixed(1)}%（省掉 ${(100 - selWords / c.stats.words * 100).toFixed(1)}% 输入）`
+    : '';
+  $('fCost').innerHTML = saveTxt + (state.costLine ? `<span style="margin-left:12px;color:var(--fg3)">｜${esc(state.costLine)}</span>` : '');
+  $('fCost').style.cursor = state.costLine ? 'pointer' : '';
+  $('fCost').title = state.costLine ? '点这里看费用明细' : '';
+}
+
+/* ------------------------------ 事件 ------------------------------ */
+ta.addEventListener('input', ()=>{ scheduleCheck(320); autoStash(); });
+ta.addEventListener('scroll', syncScroll);
+
+$('btnCheck').addEventListener('click', ()=>doCheck(true));
+
+$('minScore').addEventListener('input', e=>{ $('lblMin').textContent = e.target.value; });
+$('maxUnits').addEventListener('input', e=>{ $('lblMax').textContent = e.target.value; if(state.check) paint(); });
+
+$('units').addEventListener('click', (e)=>{
+  const box = e.target.closest('input[type=checkbox]');
+  if (box){
+    const line = +box.dataset.line;
+    if (box.checked) state.selected.add(line); else state.selected.delete(line);
+    box.closest('.unit').classList.toggle('sel', box.checked);
+    foot(); return;
+  }
+  const chip = e.target.closest('.chip'); // 命中词定位
+  if (chip){ locateWord(chip.dataset.word); return; }
+});
+$('topWords').addEventListener('click', (e)=>{
+  const chip = e.target.closest('.chip'); if (!chip) return;
+  const word = chip.dataset.word;
+  // 同一个词点第二次 = 想整篇替换它（高频 AI 味词最常用的操作）
+  if (state.lastWord === word){ openReplace(word); return; }
+  state.lastWord = word;
+  [...$('topWords').querySelectorAll('.chip')].forEach(c=>c.classList.toggle('act', c === chip));
+  locateWord(word);
+});
+function locateWord(word){
+  const c = state.check; if (!c) return;
+  const s = c.spans.find(s=>s.text === word); if (!s) return;
+  const before = ta.value.slice(0, s.start);
+  const line = before.split('\n').length;
+  const pct = s.start / Math.max(1, ta.value.length);
+  ta.focus();
+  ta.setSelectionRange(s.start, s.end);
+  ta.scrollTop = Math.max(0, pct * ta.scrollHeight - ta.clientHeight/3);
+  syncScroll();
+  log(`定位到「${esc(word)}」（第 ${line} 段附近）`, 'hi');
+}
+
+/* -------- 命中段落地板：筛选 / 排序 / 渲染 -------- */
+function visibleUnits(){
+  const c = state.check; if (!c || !c.units) return [];
+  const q = state.q.trim();
+  let list = c.units.filter(u=>{
+    if (state.filter === 'sel' && !state.selected.has(u.line)) return false;
+    if (!q) return true;
+    return String(u.line) === q || (u.preview || '').includes(q);
+  });
+  list = [...list];
+  if (state.sort === 'line') list.sort((a,b)=>a.line-b.line);
+  else list.sort((a,b)=> b.score - a.score || a.line - b.line);
+  if (state.filter === 'top') list = list.slice(0, 15);
+  return list;
+}
+function renderUnits(){
+  const c = state.check;
+  const box = $('units');
+  if (!c || !c.units || !c.units.length){
+    box.innerHTML = '<p class="hint">这篇文章没检出命中段落，已经比较自然了。</p>';
+    return;
+  }
+  const list = visibleUnits();
+  if (!list.length){
+    box.innerHTML = '<p class="hint">当前筛选下没有段落。换个关键词，或点「全部」。</p>';
+    return;
+  }
+  const total = c.units.length;
+  box.innerHTML = (list.length < total ? `<p class="hint">显示 ${list.length} / ${total} 段</p>` : '') + list.map(u=>{
+    const on = state.selected.has(u.line) ? 'checked' : '';
+    const reasons = (u.reasons && u.reasons.length) ? ` title="${esc(u.reasons.slice(0,4).join('；'))}"` : '';
+    return `<label class="unit ${on?'sel':''}" data-line="${u.line}"${reasons}>
+      <input type="checkbox" ${on} data-line="${u.line}" />
+      <span class="info">
+        <span class="l1"><span class="sc">${u.score}</span><span>第 ${u.line} 段</span><span>${u.words} 字</span><span>命中 ${u.hits}</span></span>
+        <span class="l2">${esc(u.preview)}</span>
+      </span></label>`;
+  }).join('');
+}
+$('q').addEventListener('input', e=>{ state.q = e.target.value; renderUnits(); });
+$('fAll').addEventListener('click', ()=>{ state.filter='all'; markFilter(); renderUnits(); });
+$('fSel').addEventListener('click', ()=>{ state.filter='sel'; markFilter(); renderUnits(); });
+$('fTop').addEventListener('click', ()=>{ state.filter='top'; markFilter(); renderUnits(); });
+$('fSort').addEventListener('change', e=>{ state.sort = e.target.value; renderUnits(); });
+function markFilter(){
+  $('fAll').classList.toggle('on', state.filter==='all');
+  $('fSel').classList.toggle('on', state.filter==='sel');
+  $('fTop').classList.toggle('on', state.filter==='top');
+}
+$('btnSelTop').addEventListener('click', ()=>{
+  const c = state.check; if (!c) return;
+  const tops = [...c.units].sort((a,b)=>b.score-a.score).slice(0, +$('maxUnits').value).map(u=>u.line);
+  state.selected = new Set(tops);
+  paint();
+  log(`已自动勾选分值最高的 ${tops.length} 段（第 ${tops.join('、')} 段）。`, 'hi');
+});
+$('btnSelNone').addEventListener('click', ()=>{ state.selected = new Set(); paint(); });
+
+$('btnSelAll').addEventListener('click', ()=>{
+  const c = state.check; if (!c) return;
+  // 只对「当前筛选出来的段」生效 —— 搜出来的那几段可以一键全选，这比全篇勾选实用
+  const list = visibleUnits();
+  const allOn = list.length && list.every(u=>state.selected.has(u.line));
+  if (allOn) for (const u of list) state.selected.delete(u.line);
+  else for (const u of list) state.selected.add(u.line);
+  paint();
+});
+
+/* -------- 改写 -------- */
+$('btnRewrite').addEventListener('click', ()=>{ doRewrite(false); });
+// 「整篇本来就干净」被本地拦住后，用户点这个才真的花钱去洗
+$('rewriteForce').addEventListener('click', ()=>{ doRewrite(true); });
+
+async function doRewrite(force){
+  const text = ta.value;
+  if (!text.trim()) return log('没有正文。', 'warn');
+  const btn = $('btnRewrite'); btn.disabled = true;
+  busy(true, force ? '正在调模型（已确认整篇照改）…' : '正在调模型…');
+  log('开始改写：只发送命中段落，请稍候…');
+  try{
+    const r = await api('/api/rewrite', {
+      text,
+      mode: $('mode').value,
+      minScore: +$('minScore').value,
+      max: +$('maxUnits').value,
+      lines: state.selected.size ? [...state.selected] : null,
+      force: force === true,
+    });
+    if (!r.ok){
+      // 本地先拦一道：整篇分数本来就低（clean 级）就别花钱洗 —— 硬洗会把作者自己的口语改坏
+      if (r.code === 'already_clean'){
+        log('🛑 ' + esc(r.message), 'warn');
+        log(esc(r.hint), 'hi');
+        $('rewriteForce').style.display = 'inline-block';
+        refreshCost();
+        busy(false); btn.disabled = false; return;
+      }
+      log('没改成：' + esc(r.message || r.code), 'bad');
+      if (r.prompt){
+        log(`（已算好省 token 方案：prompt ${r.prompt.chars} 字符 ≈ 输入 ${r.prompt.estIn} tokens，对比整篇基线 ${r.prompt.baselineIn} tokens，` +
+            `${r.prompt.savedPct >= 0 ? '省 ' + r.prompt.savedPct : '多 ' + Math.abs(r.prompt.savedPct)}%）`, 'warn');
+      }
+      if (r.code === 'missing_api_key'){
+        log('没有 Key 也能用：点「复制提示词（免 Key）」，把提示词丢进你在用的聊天窗口，再把回复贴回来。', 'hi');
+        openCfg();
+      }
+      if (r.auth || r.code === 'auth_failed'){
+        const from = r.route === 'dsh' ? 'DSH 登录凭据里那个' : r.route === 'config' ? '设置里填的那个' : '环境变量里那个';
+        log(`<b>这个 Key 用不了。</b>它是${from}（尾号 ${esc(r.keyTail || '????')}），${esc(r.provider)} 判了 401 Authentication Fails。`, 'bad');
+        log('这种 key 只对 DSH 自己的通道有效，拿去调开放平台 API 就是无效的。两条路，挑一条：');
+        log('　<b>① 免 Key（立刻能用、不花钱）</b>：点下面亮起来的按钮，我把拼好的提示词给你，你粘到聊天窗口里跑，回复贴回来我自动回填。', 'hi');
+        log('　<b>② 用自己的 Key</b>：去 platform.deepseek.com 拿一个真 key，点「设置」填进去，再点「测试连接」确认通过。');
+        $('rewriteFallback').style.display = 'inline-block';
+      }
+      busy(false); btn.disabled = false; return;
+    }
+    state.pending = r;
+    // 历史在这一步不记：真正换正文的是下面「替换正文」按钮，它在换之前记（见 showDiff）
+    log(`改写完成 · 模式 ${({deslop:'去AI味',expand:'扩写',hook:'加钩子'})[r.action] || r.mode} · 采纳 <span class="ok">${r.applied.length}</span> 段，拒绝 <span class="warn">${r.rejected.length}</span> 段` +
+        (r.unmatched ? `，未对上 ${r.unmatched} 段` : '') +
+        ` · AI 味 <b>${r.before.score}</b> → <b class="ok">${r.after.score}</b>（${r.before.words} → ${r.after.words} 字）` +
+        ` · ${(r.latencyMs/1000).toFixed(1)}s`, 'ok');
+    // 花了钱却一段都没改：必须把原因摆出来，而不是只留一个「采纳 0 段」让人反复重试
+    if (!r.applied.length && r.why) {
+      log(`⚠️ 这次钱花了但正文没动：${r.why}` + (r.diag ? `（回复 ${r.diag.replyChars} 字，识别方式 ${r.diag.how}）` : ''), 'warn');
+      log(`模型原始回复开头：<pre style="white-space:pre-wrap;margin:6px 0 0">${esc((r.diag && r.diag.replyPreview) || '（空）')}</pre>`, 'warn');
+    }
+    log(`省 token：只送 ${r.savings.sentWords}/${r.savings.totalWords} 字；prompt ${r.prompt.chars} 字符 ≈ 输入 ${r.prompt.estIn} tokens，` +
+        `对比「整篇原样丢给模型」基线 ${r.prompt.baselineIn} tokens → ` +
+        (r.prompt.savedPct >= 0 ? `<span class="ok">省 ${r.prompt.savedPct}%</span>` : `<span class="warn">多 ${Math.abs(r.prompt.savedPct)}%（短稿正常）</span>`) +
+        (r.usage ? `；实际用量 输入 ${r.usage.input} / 输出 ${r.usage.output} tokens` + (r.cost && r.cost.cost != null ? `，约 ¥${(+r.cost.cost).toFixed(4)}` : '') : ''), 'hi');
+    // 有些段本地就没送出去：短到只剩一句对白/一张纸条（≤30 字且七成在引号里）。
+    // 改这种段收益极低、破坏性极高（人物故意写的碎句会被抹平），所以要说一声跳了几段。
+    if (r.skippedShort) log(`已跳过 ${r.skippedShort} 个短对白段（整段就是一句「」或『』，改了只会更糟；要改就手动勾选它）`, 'hi');
+    refreshCost(); // 让脚注立刻显示「本轮已花」，不用刷新页面
+    $('rewriteForce').style.display = 'none';
+    showDiff(r);
+  }catch(e){ log('改写出错：' + esc(e.message), 'bad'); }
+  busy(false); btn.disabled = false;
+}
+
+function showDiff(r){
+  $('dfTitle').innerHTML = `改写结果 · AI 味 <b>${r.before.score}</b> → <b style="color:var(--okfg)">${r.after.score}</b> · 采纳 ${r.applied.length} 段`;
+  // 每段凭什么被改：把命中词/结构原因标在段头上，别让用户猜
+  const flagOf = new Map((r.flagged || []).map(f => [f.line, f]));
+  const whyOf = (line) => {
+    const f = flagOf.get(line);
+    if (!f) return '';
+    const bits = [];
+    if (f.reasonWords && f.reasonWords.length) bits.push('词：' + f.reasonWords.join('、'));
+    if (f.reasonRules && f.reasonRules.length) bits.push('结构：' + f.reasonRules.join('、'));
+    return `<div style="color:var(--fg3);font-size:11.5px;margin-top:3px">命中 ${f.hits} 处 · 分值 ${f.score}${bits.length ? ' · ' + esc(bits.join(' / ')) : ''}</div>`;
+  };
+  const rows = r.applied.map(a=>`
+    <div style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
+      <div style="color:var(--fg3);font-size:12px;margin-bottom:6px">第 ${a.line} 段 · 长度比 ${a.ratio}</div>${whyOf(a.line)}
+      <div style="color:var(--badfg);font-size:13px;line-height:1.8;text-decoration:line-through;text-decoration-color:rgba(248,81,73,.5)">${esc(a.before)}</div>
+      <div style="color:var(--okfg);font-size:13px;line-height:1.8;margin-top:8px">${esc(a.after)}</div>
+    </div>`).join('');
+  const rej = r.rejected.length ? `<p class="hint">被拒绝：${r.rejected.map(x=>`第 ${x.i ?? x.id ?? '?'} 段（${esc(x.why)}）`).join('、')}</p>` : '';
+  $('dfBody').innerHTML = (rows || '<p class="hint">没有可采纳的段落。</p>') + rej;
+  $('dlgDiff').showModal();
+  $('dfApply').onclick = ()=>{
+    pushHist('应用改稿', ta.value, true);
+    applyText(r.text); state.check = r.afterDetail || null; state.pending = null;
+    paint(); render();
+    log('已把改稿替换到编辑区。满意就「另存为」，不满意点「撤销」。', 'ok');
+  };
+}
+
+/* -------- 免 Key 模式：导出提示词 / 贴回 JSON -------- */
+$('rewriteFallback').addEventListener('click', ()=>{ $('rewriteFallback').style.display = 'none'; $('btnPrompt').click(); });
+$('btnPrompt').addEventListener('click', async ()=>{
+  const text = ta.value;
+  if (!text.trim()) return log('没有正文。', 'warn');
+  const btn = $('btnPrompt'); btn.disabled = true;
+  try{
+    const r = await api('/api/prompt', {
+      text, mode: $('mode').value, minScore: +$('minScore').value, max: +$('maxUnits').value,
+      lines: state.selected.size ? [...state.selected] : null,
+    });
+    if (!r.ok){ log('生成提示词失败：' + esc(r.message || r.code), 'bad'); btn.disabled=false; return; }
+    $('pgText').value = r.prompt.text;
+    $('pgReply').value = '';
+    state.promptPairs = r.pairs || [];
+    $('pgInfo').innerHTML =
+      `这次要改 <b>${r.selectedLines.length}</b> 段（第 ${r.selectedLines.slice(0,14).join('、')}${r.selectedLines.length>14?'…':''} 段）· 动作 ${({deslop:'去AI味',expand:'扩写',hook:'加钩子'})[r.action] || '去AI味'}（提示词排版：${r.mode}）<br>` +
+      `只送 ${r.savings.sentWords}/${r.savings.totalWords} 字；prompt ${r.prompt.chars} 字符 ≈ 输入 <b>${r.prompt.estIn}</b> tokens，` +
+      `对比「整篇原样丢给模型」基线 ${r.prompt.baselineIn} tokens → ` +
+      (r.prompt.savedPct >= 0 ? `<b style="color:var(--okfg)">省 ${r.prompt.savedPct}%</b>` : `<b style="color:var(--warnfg)">多 ${Math.abs(r.prompt.savedPct)}%（短稿正常）</b>`) +
+      `<br>这是唯一的联网动作吗？不是——复制走的提示词由<b>你自己</b>粘到聊天窗口里，本工具全程不联网、不需要 Key。` +
+      (r.cleanGate ? `<br><b style="color:var(--warnfg)">提醒：整篇 AI 味只有 ${r.score}/100（干净）。</b>这 ${r.selectedLines.length} 段只是「有高频词」，整篇并不像 AI 写的 —— 洗了大概率是白费力气，还可能把你自己的口语改坏。` : '') +
+      (r.skippedShort ? `<br>已跳过 ${r.skippedShort} 个短对白段（整段就是一句「」或『』）。` : '');
+    $('dlgPrompt').showModal();
+  }catch(e){ log('生成提示词出错：' + esc(e.message), 'bad'); }
+  btn.disabled = false;
+});
+$('pgCopy').addEventListener('click', async (e)=>{
+  e.preventDefault();
+  const t = $('pgText');
+  try{ await navigator.clipboard.writeText(t.value); log('提示词已复制到剪贴板，粘到聊天窗口就行。', 'ok'); }
+  catch{ t.select(); document.execCommand && document.execCommand('copy'); log('已选中提示词，按 Ctrl+C 复制。', 'warn'); }
+});
+$('pgSkel').addEventListener('click', (e)=>{
+  e.preventDefault();
+  const pairs = state.promptPairs || [];
+  if (!pairs.length) return log('先生成一次提示词。', 'warn');
+  $('pgReply').value = JSON.stringify(pairs, null, 1);
+  log(`已填入骨架：${pairs.length} 段的编号。把模型回的每一段贴到对应 "t" 里再点「回填到正文」。`, 'hi');
+});
+$('pgApply').addEventListener('click', async (e)=>{
+  e.preventDefault();
+  const reply = $('pgReply').value;
+  if (!reply.trim()) return log('还没贴模型返回的内容。', 'warn');
+  const btn = $('pgApply'); btn.disabled = true;
+  try{
+    const r = await api('/api/apply', {
+      text: ta.value, reply, mode: $('mode').value,
+      minScore: +$('minScore').value, max: +$('maxUnits').value,
+      lines: state.selected.size ? [...state.selected] : null,
+    });
+    if (!r.ok){ log('回填失败：' + esc(r.message || r.code), 'bad'); btn.disabled=false; return; }
+    if (!r.applied.length){
+      log(`一段都没采纳：${r.rejected.map(x=>x.why).join('、') || '模型回的段落和原文对不上'}` +
+          (r.unmatched ? `（未对上 ${r.unmatched} 段）` : '') + '。试试重新生成提示词，或把模型回复里的 JSON 完整复制回来。', 'bad');
+      btn.disabled = false; return;
+    }
+    $('dlgPrompt').close();
+    log(`回填完成 · 采纳 <span class="ok">${r.applied.length}</span> 段，拒绝 <span class="warn">${r.rejected.length}</span> 段` +
+        (r.unmatched ? `，未对上 ${r.unmatched} 段` : '') +
+        ` · AI 味 <b>${r.before.score}</b> → <b class="ok">${r.after.score}</b>`, 'ok');
+    showDiff(r);
+  }catch(err){ log('回填出错：' + esc(err.message), 'bad'); }
+  btn.disabled = false;
+});
+
+/* -------- 文件 -------- */
+$('btnOpenFile').addEventListener('click', async ()=>{
+  const p = prompt('输入文件的完整路径（也可以在资源管理器里把 .txt 拖到本页面上）：', '');
+  if (!p) return;
+  await openPath(p);
+});
+async function openPath(p){
+  try{
+    const r = await api('/api/open', { file: p });
+    if (!r.ok) return log('打不开：' + esc(r.message), 'bad');
+    ta.value = r.text; state.selected = new Set(); state.pending = null; state.original = null;
+    state.origPath = r.file && !r.file.endsWith('draft.txt') ? r.file : null;
+    resetHist('打开文件');
+    log(`已打开 ${esc(r.file)}（${r.text.length} 字符）` + (state.origPath ? '　—— 「保存回原文件」现在可以用了' : ''), 'ok');
+    await doCheck(true);
+  }catch(e){ log('打不开：' + esc(e.message), 'bad'); }
+}
+$('btnSaveAs').addEventListener('click', async ()=>{
+  const base = prompt('保存到哪个路径？（.txt 结尾；建议另存新文件，不要覆盖原稿）', '');
+  if (!base) return;
+  try{
+    const r = await api('/api/save', { file: base, text: ta.value });
+    log('已保存：' + esc(r.file), 'ok');
+  }catch(e){ log('保存失败：' + esc(e.message), 'bad'); }
+});
+$('btnClear').addEventListener('click', ()=>{
+  if (!confirm('清空编辑区？（原文如果没保存就没了）')) return;
+  pushHist('清空编辑区', ta.value, true);
+  ta.value = ''; state.selected = new Set(); state.pending = null; state.original = null;
+  doCheck(true); autoStash();
+});
+
+// 拖拽 .txt 进来
+document.addEventListener('dragover', e=>{ e.preventDefault(); document.body.style.outline='2px dashed var(--acc)'; });
+document.addEventListener('dragleave', ()=>{ document.body.style.outline='none'; });
+document.addEventListener('drop', async e=>{
+  e.preventDefault(); document.body.style.outline='none';
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  const text = await f.text();
+  pushHist('拖入文件', ta.value, true);
+  ta.value = text; state.selected = new Set(); state.pending = null; state.original = null;
+  log(`已载入拖入的文件：${esc(f.name)}（${text.length} 字符）`, 'ok');
+  doCheck(true); autoStash();
+});
+
+/* -------- 复制 / 导出 / 拆分 / 替换 --------
+   这一段全是「不花 token 的本地动作」，跟改写逻辑完全分开，互不牵连。 */
+async function copyText(t){
+  if (!t || !t.trim()){ log('没有可复制的内容。', 'warn'); return false; }
+  try{ await navigator.clipboard.writeText(t); return true; }
+  catch{
+    // 剪贴板 API 在非 https / 无焦点时会拒，退回到选中让用户 Ctrl+C
+    const tmp = document.createElement('textarea');
+    tmp.value = t; tmp.style.position='fixed'; tmp.style.opacity='0';
+    document.body.appendChild(tmp); tmp.select();
+    let ok = false;
+    try{ ok = document.execCommand('copy'); }catch{}
+    document.body.removeChild(tmp);
+    return ok;
+  }
+}
+function stamp(){
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+function selText(){
+  const from = ta.selectionStart, to = ta.selectionEnd;
+  return (to > from) ? ta.value.slice(from, to) : '';
+}
+// 选中段：没用鼠标选就按「勾选的命中段」导出，中间用空行隔开，方便整段贴给模型
+function selectedParagraphs(){
+  const c = state.check;
+  const text = ta.value;
+  if (!c || !c.units || !state.selected.size) return '';
+  return c.units.filter(u=>state.selected.has(u.line)).sort((a,b)=>a.line-b.line)
+    .map(u => text.slice(u.start, u.end).trim()).filter(Boolean).join('\n\n');
+}
+$('btnCopyAll').addEventListener('click', async ()=>{
+  const ok = await copyText(ta.value);
+  const words = ta.value.replace(/\s/g,'').length;
+  log(ok ? `已复制全文（${words} 字）。` : '复制失败：请手动全选（Ctrl+A）后 Ctrl+C。', ok ? 'ok' : 'warn');
+});
+$('btnCopySel').addEventListener('click', async ()=>{
+  const byMouse = selText();
+  const t = byMouse || selectedParagraphs();
+  const how = byMouse ? `鼠标选中的 ${byMouse.length} 字符` : `勾选的 ${state.selected.size} 段`;
+  const ok = await copyText(t);
+  log(ok ? `已复制${how}。` : `复制失败，请手动选择后 Ctrl+C。`, ok ? 'ok' : 'warn');
+});
+$('btnCopyFix').addEventListener('click', async ()=>{
+  const t = (state.pending && state.pending.text) ? state.pending.text : null;
+  if (!t) return log('还没有「模型改写后的稿子」。先点「开始改写」或「回填到正文」，结果出来后再复制。', 'warn');
+  const ok = await copyText(t);
+  log(ok ? `已复制模型改稿（${t.replace(/\s/g,'').length} 字）。` : '复制失败。', ok ? 'ok' : 'warn');
+});
+function downloadText(name, text){
+  // 注意：这里故意不加 BOM。加 BOM 会让第一段正文被别的程序当成正文的第一个字符（之前踩过）。
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+$('btnDownload').addEventListener('click', ()=>{
+  if (!ta.value.trim()) return log('没有内容可导出。', 'warn');
+  let name = prompt('存成什么文件名？（会下载到浏览器的「下载」文件夹）', `小说-改稿-${stamp()}.txt`);
+  if (!name) return;
+  if (!/\.txt$/i.test(name)) name += '.txt';
+  downloadText(name, ta.value);
+  log(`已导出 ${esc(name)}（${ta.value.replace(/\s/g,'').length} 字）。提示：想直接覆盖原文件，用「保存回原文件」。`, 'ok');
+});
+$('btnSaveBack').addEventListener('click', async ()=>{
+  const file = state.origPath;
+  if (!file) return log('还没打开过文件。先点右上角「打开文件」选一个 .txt，之后这个按钮才能覆盖保存。', 'warn');
+  if (!confirm(`确定用编辑区现在的内容覆盖这个文件吗？\n\n${file}\n\n（会先自动留一份历史快照，但仍建议先「另存为文件」备份）`)) return;
+  try{
+    await api('/api/stash', { text: ta.value });      // 覆盖前先落一份快照
+    const r = await api('/api/save', { file, text: ta.value });
+    log(`已覆盖保存：${esc(r.file)}`, 'ok');
+  }catch(e){ log('保存失败：' + esc(e.message), 'bad'); }
+});
+
+/* 按章节拆分成多个文件 —— 长篇一章一章喂给 AI 用，逻辑与本地工具 tools/chunk.mjs 一致 */
+const CHAPTER_RE = /^[ \t　]*(第\s*[0-9零一二三四五六七八九十百千万两]+\s*[章节節回卷篇]|Chapter\s+\d+|CHAPTER\s+\d+)[^\n]{0,38}$/;
+function detectChapters(text){
+  const lines = text.replace(/\r\n?/g,'\n').split('\n');
+  const cut = [...text.replace(/\r\n?/g,'\n').matchAll(/^[ \t　]*(?:第\s*[0-9零一二三四五六七八九十百千万两]+\s*[章节節回卷篇]|Chapter\s+\d+|CHAPTER\s+\d+)[^\n]{0,38}$/gm)];
+  const out = [];
+  for (let i = 0; i < cut.length; i++){
+    const start = cut[i].index, end = i+1 < cut.length ? cut[i+1].index : text.length;
+    const title = cut[i][0].trim();
+    out.push({ title, from: start, to: end, text: text.slice(start, end) });
+  }
+  return out;
+}
+function splitBySize(text, max){
+  const paras = text.split(/\n{2,}/);
+  const out = []; let buf = [];
+  for (const p of paras){
+    const len = buf.join('\n\n').length;
+    if (buf.length && len + p.length > max){ out.push(buf.join('\n\n')); buf = []; }
+    buf.push(p);
+  }
+  if (buf.length) out.push(buf.join('\n\n'));
+  return out.map((t,i)=>({ title:`第${i+1}块`, text:t }));
+}
+function safeName(s){ return String(s).replace(/[\\/:*?"<>|\s]+/g,'_').slice(0,40); }
+$('btnChunks').addEventListener('click', ()=>{
+  const text = ta.value;
+  if (!text.trim()) return log('没有内容可拆。', 'warn');
+  const byChapter = detectChapters(text);
+  let parts;
+  if (byChapter.length >= 2){
+    parts = byChapter.map((c,i)=>({ title:`${String(i+1).padStart(4,'0')}-${safeName(c.title)}`, text:c.text }));
+  } else {
+    const max = +(prompt('没找到章节标题。按每块多少字切？（建议 3000~8000）', '5000') || 0);
+    if (!max || max < 500) return;
+    parts = splitBySize(text, max).map((c,i)=>({ title:`${String(i+1).padStart(4,'0')}-${c.title}`, text:c.text }));
+  }
+  log(`拆出 ${parts.length} 个文件，开始下载…（浏览器可能问一次「是否允许多文件下载」）`, 'hi');
+  parts.forEach((p,i)=> setTimeout(()=>downloadText(p.title + '.txt', p.text), i*220));
+  const list = parts.map((p,i)=>`${i+1}. ${p.title}.txt（${p.text.replace(/\s/g,'').length} 字）`).join('\n');
+  log('<b>拆分清单</b>（另存到本地后，一章一章用「打开文件」处理最省 token）：<pre>' + esc(list.slice(0,1200)) + '</pre>', '');
+});
+
+/* 整篇替换：主要给「这个词出现太多了」用 */
+function openReplace(word){
+  const n = ta.value.split(word).length - 1;
+  $('rpInfo').innerHTML = `把正文里所有 <b>${esc(word)}</b>（共 ${n} 处）换成别的写法。本地直接替换，可 <code>Ctrl+Z</code> 撤销。`;
+  $('rpFrom').value = word;
+  $('rpTo').value = '';
+  $('rpTo').focus();
+  previewReplace();
+  $('dlgReplace').showModal();
+}
+function previewReplace(){
+  const from = $('rpFrom').value, to = $('rpTo').value;
+  if (!from){ $('rpPreview').textContent = ''; return; }
+  const idx = ta.value.indexOf(from);
+  if (idx < 0){ $('rpPreview').textContent = '正文里没有这个词。'; return; }
+  const a = ta.value.slice(Math.max(0,idx-24), idx), b = ta.value.slice(idx+from.length, idx+from.length+24);
+  $('rpPreview').innerHTML = `示例：<br>…${esc(a)}<b style="color:var(--badfg)">${esc(from)}</b>${esc(b)}…<br>→ …${esc(a)}<b style="color:var(--okfg)">${esc(to || '（删除）')}</b>${esc(b)}…`;
+}
+$('rpFrom').addEventListener('input', previewReplace);
+$('rpTo').addEventListener('input', previewReplace);
+$('rpGo').addEventListener('click', (e)=>{
+  e.preventDefault();
+  const from = $('rpFrom').value;
+  if (!from) return;
+  const n = ta.value.split(from).length - 1;
+  if (!n) return log('正文里没有这个词。', 'warn');
+  pushHist(`替换「${from}」`, ta.value, true);
+  applyText(ta.value.split(from).join($('rpTo').value));
+  $('dlgReplace').close();
+  doCheck(true);
+  log(`已把 ${n} 处「${esc(from)}」替换为「${esc($('rpTo').value || '（删除）')}」。不满意按 Ctrl+Z。`, 'ok');
+});
+document.addEventListener('keydown', e=>{ if (e.key === 'Enter' && $('dlgReplace').open){ e.preventDefault(); $('rpGo').click(); } });
+
+/** 换正文的统一入口：赋值 + 让检测器知道内容变了 + 暂存。
+ *  别在别处直接写 ta.value —— 直接赋值不会触发 input 事件，检测结果、字数统计、草稿暂存都会停在旧内容上。
+ *  注意：它不改历史。改动的名字要在调用它之前用 pushHist(名字, ta.value) 记下来，
+ *  因为一旦赋值完成，pushHist 拿到的「改之前」就已经是新内容了（这个坑踩过）。 */
+function applyText(text){
+  ta.value = text;
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  autoStash();
+}
+
+/* -------- 一键文字体检（纯本地，不花 token）-------- */
+let TIDY = null;   // lib/tidy.mjs 的模块，首次点按钮时才加载
+async function loadTidy(){
+  if (TIDY) return TIDY;
+  TIDY = await import('/lib/tidy.mjs');
+  return TIDY;
+}
+$('btnTidy').addEventListener('click', async ()=>{
+  if (!ta.value.trim()) return log('没有内容可整理。', 'warn');
+  try{
+    const m = await loadTidy();
+    const r = m.tidyText(ta.value);
+    state.tidy = r;
+    $('tdInfo').innerHTML = `扫描了 <b>${ta.value.replace(/\s/g,'').length}</b> 字，发现 <b>${r.changes.reduce((a,c)=>a+c.count,0)}</b> 处可以本地修正（不联网、不花 token）。`;
+    renderTidyList(r, m.TIDY_RULES);
+    $('dlgTidy').showModal();
+  }catch(e){
+    log('文字体检模块加载失败：' + esc(e.message) + '（lib/tidy.mjs 在吗？）', 'bad');
+  }
+});
+function renderTidyList(r, rules){
+  const counts = new Map(r.changes.map(c=>[c.id, c]));
+  const list = (rules && rules.length ? rules : r.changes.map(c=>({id:c.id, name:c.name, desc:''})));
+  $('tdList').innerHTML = list.map(rule=>{
+    const hit = counts.get(rule.id);
+    const n = hit ? hit.count : 0;
+    const dis = rule.id === 'quotePairs' ? 'disabled' : '';
+    // 只检查的规则（引号成对）count 恒 0，但它有自己的 found（发现几行待人工确认）
+    const found = hit && hit.found ? hit.found : 0;
+    const samples = hit && hit.samples && hit.samples.length
+      ? `<div class="smp">${hit.samples.slice(0,2).map(s=>`<s>${esc(String(s.before).slice(0,26))}</s> → <b>${esc(String(s.after).slice(0,26))}</b>`).join('<br>')}</div>` : '';
+    const tail = dis
+      ? (found
+          ? `<span class="n" title="${esc(String(hit.samples&&hit.samples[0]?hit.samples[0].before:''))}">${found} 行待确认</span>`
+          : '<span class="n ok">✓ 没发现</span>')
+      : `<span class="n ${n?'':'zero'}">${n ? n + ' 处' : '—'}</span>`;
+    return `<div class="tidyrule">
+      <input type="checkbox" data-rule="${rule.id}" ${n && !dis ? 'checked' : ''} ${dis} />
+      <span class="tt">${esc(rule.name || rule.id)}
+        ${rule.desc ? `<i>${esc(rule.desc)}</i>` : ''}
+        ${samples}
+      </span>
+      ${tail}
+    </div>`;
+  }).join('');
+}
+$('tdRescan').addEventListener('click', async (e)=>{
+  e.preventDefault();
+  const m = await loadTidy().catch(()=>null);
+  if (!m) return;
+  const enabled = {};
+  [...$('tdList').querySelectorAll('input[data-rule]')].forEach(i=>{ enabled[i.dataset.rule] = i.checked; });
+  const r = m.tidyText(ta.value, { enabled });
+  state.tidy = r;
+  renderTidyList(r, m.TIDY_RULES);
+});
+$('tdApply').addEventListener('click', (e)=>{
+  e.preventDefault();
+  const m = TIDY; if (!m) return;
+  const enabled = {};
+  [...$('tdList').querySelectorAll('input[data-rule]')].forEach(i=>{ enabled[i.dataset.rule] = i.checked; });
+  const r = m.tidyText(ta.value, { enabled });
+  if (!r.text || r.text === ta.value) return log('没有需要改的地方，正文保持原样。', 'hi');
+  pushHist('文字体检整理', ta.value, true);   // 先记「改之前」的正文，再改（见 pushHist 的注释）
+  applyText(r.text);
+  $('dlgTidy').close();
+  doCheck(true);
+  const n = r.changes.reduce((a,c)=>a+c.count,0);
+  log(`文字体检完成：本地修正 ${n} 处（${r.changes.filter(c=>c.count).map(c=>c.name + ' ' + c.count).join('、')}）。不满意按 Ctrl+Z。`, 'ok');
+});
+
+/* -------- 配置 -------- */
+function openCfg(){
+  const c = state.cfg || {};
+  $('cProvider').value = c.provider || 'deepseek';
+  $('cModel').value = c.model || '';
+  $('cBaseUrl').value = c.baseUrl || '';
+  $('cKey').value = '';
+  $('cKey').placeholder = c.apiKeyTail ? `已保存（尾号 ${c.apiKeyTail}），留空则不修改` : 'sk-...（只存在本机 config.json）';
+  $('cBudget').value = c.budget || 6000;
+  $('cTemp').value = c.temperature ?? 0.95;
+  const s = c.status || {};
+  if (s.hasKey){
+    const src = s.keyFrom === 'dsh' ? '来自 DSH 已登录的账号凭据（<code>~/.dsh/.credentials.yaml</code>）'
+      : s.keyFrom === 'config' ? '来自本机 <code>config.json</code>'
+      : '来自环境变量 <code>' + esc(String(s.keyFrom||'').replace(/^env:/,'')) + '</code>';
+    $('cfgStatus').innerHTML = `当前可用：<b style="color:var(--okfg)">${esc(s.provider)} / ${esc(s.model || '')}</b>，Key ${src}（尾号 ${esc(s.keyTail||'')}）。`;
+  } else {
+    $('cfgStatus').innerHTML = '当前<b style="color:var(--badfg)">没有可用的 API Key</b>，改写会失败。填一个就能用。';
+  }
+  $('dlgCfg').showModal();
+}
+$('cProbe').addEventListener('click', async (e)=>{
+  e.preventDefault();
+  const btn = $('cProbe'); btn.disabled = true;
+  $('cfgStatus').innerHTML = '正在测试连接…（会花掉几十个 token）';
+  try{
+    const r = await api('/api/probe', {});
+    $('cfgStatus').innerHTML = r.ok
+      ? `<b style="color:var(--okfg)">✅ ${esc(r.message)}</b><br>模型 ${esc(r.model||'')} · 输入 ${r.usage?.input ?? '?'} / 输出 ${r.usage?.output ?? '?'} tokens · ${(r.latencyMs/1000).toFixed(1)}s` +
+        (r.cost?.cost != null ? ` · 本次约 ¥${(+r.cost.cost).toFixed(4)}` : '')
+      : `<b style="color:var(--badfg)">❌ ${esc(r.message)}</b>`;
+    if (r.ok) refreshCost();
+  }catch(err){ $('cfgStatus').innerHTML = '<b style="color:var(--badfg)">❌ ' + esc(err.message) + '</b>'; }
+  btn.disabled = false;
+});
+$('btnCfg').addEventListener('click', openCfg);
+$('btnHelp').addEventListener('click', ()=> $('dlgHelp').showModal());
+/* -------- 白天 / 夜间配色 -------- */
+// 默认白天（白底）。切一次记住，刷新后还是上次那个。
+// 颜色全在 <style> 顶上的两套变量里，这里只负责给 <html> 挂 data-theme。
+function applyTheme(t){
+  const dark = t === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const b = $('btnTheme');
+  if (b){
+    b.textContent = dark ? '☀️ 白天' : '🌙 夜间';
+    b.title = dark ? '现在是夜间配色，点一下换回白底' : '现在是白底，点一下换成夜间配色';
+  }
+}
+function toggleTheme(){
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('dsnovel-theme', next); } catch(e){ /* 隐私模式就算了 */ }
+  applyTheme(next);
+}
+$('btnTheme').addEventListener('click', toggleTheme);
+(function initTheme(){
+  let saved = null;
+  try { saved = localStorage.getItem('dsnovel-theme'); } catch(e){}
+  applyTheme(saved === 'dark' ? 'dark' : 'light');
+})();
+/* -------- 费用明细 -------- */
+$('btnCost').addEventListener('click', async ()=>{
+  $('dlgCost').showModal();
+  $('ctInfo').textContent = '正在读取…';
+  $('ctBody').innerHTML = '';
+  const u = await refreshCost();
+  if (u) renderCost(u); else $('ctInfo').innerHTML = '<b class="bad">读不到费用数据</b>（服务端可能是旧版本，重启一下工作台）';
+});
+$('ctRefresh').addEventListener('click', async (e)=>{ e.preventDefault(); const u = await refreshCost(); if (u) renderCost(u); });
+$('ctReset').addEventListener('click', async (e)=>{
+  e.preventDefault();
+  if (!confirm('清空费用流水？\n\n只是把这张账本清掉，不影响你的稿子和设置。')) return;
+  await api('/api/usage/reset', { scope: 'all' });
+  const u = await refreshCost();
+  if (u) renderCost(u);
+  log('费用流水已清空（重新开始记）。', 'hi');
+});
+// 脚注那行「本轮已花」点一下也进费用明细
+$('fCost').addEventListener('click', ()=>{ if (state.costLine) $('btnCost').click(); });
+// 退出：关掉后台的 node 进程。页面会留在原地，刷新就没了——想再用双击桌面图标。
+$('btnQuit').addEventListener('click', async ()=>{
+  if (!confirm('关掉工作台？\n\n（编辑区的内容已经自动存进 draft.txt，不会丢；要再用就双击桌面的「小说去AI味」）')) return;
+  try {
+    await fetch('/api/shutdown', { method:'POST' });
+    log('工作台已关闭，这个页面可以关掉了。要再用就双击桌面的「小说去AI味」。', 'hi');
+  } catch(e){
+    log('关闭失败：' + esc(e.message), 'bad');
+  }
+});
+$('cSave').addEventListener('click', async (e)=>{
+  e.preventDefault();
+  const body = {
+    provider: $('cProvider').value,
+    model: $('cModel').value.trim(),
+    baseUrl: $('cBaseUrl').value.trim(),
+    budget: +$('cBudget').value || 6000,
+    temperature: +$('cTemp').value,
+  };
+  if ($('cKey').value.trim()) body.apiKey = $('cKey').value.trim();
+  state.cfg = await api('/api/config', body);
+  $('dlgCfg').close();
+  paintProv();
+  log('设置已保存。', 'ok');
+});
+function paintProv(){
+  const s = (state.cfg && state.cfg.status) || {};
+  const el = $('prov');
+  if (s.hasKey){
+    const tag = s.keyFrom === 'dsh' ? 'DSH 凭据' : s.keyFrom === 'config' ? '本机配置' : '环境变量';
+    el.textContent = `模型就绪：${s.provider}` + (s.model ? ' / ' + s.model : '') + `（Key 来自${tag}）`;
+    el.className = 'badge on';
+  } else { el.textContent = '模型未配置（点「设置」填 Key）'; el.className = 'badge off'; }
+}
+
+/* -------- 自动暂存 -------- */
+let stashTimer = null;
+function autoStash(){
+  clearTimeout(stashTimer);
+  stashTimer = setTimeout(()=>{ api('/api/stash', { text: ta.value }).catch(()=>{}); }, 2000);
+}
+
+/* -------- 启动 -------- */
+(async function init(){
+  try{
+    state.cfg = await (await fetch('/api/config')).json();
+    paintProv();
+  }catch(e){ log('读配置失败：' + esc(e.message), 'bad'); }
+  try{
+    const d = await (await fetch('/api/draft')).json();
+    if (d.text && d.text.trim()){
+      ta.value = d.text;
+      log(`已恢复上次的草稿（${d.text.length} 字符）。要清空点「清空」。`, 'hi');
+      resetHist('恢复的草稿');
+      doCheck(true);
+    } else {
+      log('就绪：贴正文 → 检测 → 选段 → 开始改写。命中少的稿子基本不花钱。');
+    }
+  }catch(e){ /* 没草稿就算了 */ }
+  refreshCost(); // 脚注里的「本轮已花」和💰按钮上的今日花费
+  foot(); syncHist(); markFilter();
+})();
+document.addEventListener('keydown', e=>{
+  const mod = e.ctrlKey||e.metaKey;
+  if (mod && e.key === 'Enter'){ e.preventDefault(); $('btnRewrite').click(); }
+  if (mod && e.key.toLowerCase() === 's'){ e.preventDefault(); $('btnSaveAs').click(); }
+  if (mod && !e.shiftKey && e.key.toLowerCase() === 'z'){ e.preventDefault(); undo(); }
+  if (mod && e.key.toLowerCase() === 'y'){ e.preventDefault(); redo(); }
+});
+</script>
+</body>
+</html>

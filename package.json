@@ -1,0 +1,60 @@
+{
+  "name": "dsnovel",
+  "version": "1.0.0",
+  "description": "中文小说「去 AI 味」工具链：本地打分，只把 AI 味最重的段落发给模型改写，其余原文逐字不动。",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "dsnovel": "./cli.mjs"
+  },
+  "main": "./lib/core/analyze.mjs",
+  "exports": {
+    ".": "./lib/core/analyze.mjs",
+    "./rules": "./lib/core/rules.mjs",
+    "./patch": "./lib/core/patch.mjs",
+    "./providers": "./lib/providers.mjs",
+    "./lexicon": "./lib/lexicon.data.mjs",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "test": "node --test test/detect.test.mjs test/patch.test.mjs test/roundtrip.test.mjs",
+    "selftest": "node test/mock-llm.selftest.mjs",
+    "check": "node cli.mjs check",
+    "calib": "node tools/calib.mjs",
+    "app": "node app/server.mjs"
+  },
+  "keywords": [
+    "chinese",
+    "novel",
+    "writing",
+    "ai-slop",
+    "de-ai",
+    "网文",
+    "去ai味",
+    "润色",
+    "token-saving",
+    "llm"
+  ],
+  "files": [
+    "cli.mjs",
+    "lib",
+    "app",
+    "tools",
+    "test",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ymtao0908-lgtm/dsnovel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ymtao0908-lgtm/dsnovel/issues"
+  },
+  "homepage": "https://github.com/ymtao0908-lgtm/dsnovel#readme"
+}
