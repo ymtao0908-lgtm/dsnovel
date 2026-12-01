@@ -146,6 +146,11 @@ const html = `<!DOCTYPE html>
     text-align:center;line-height:1.8}
   footer a{color:var(--acc);text-decoration:none}
   .demo{display:flex;gap:6px;flex-wrap:wrap}
+  .legend{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--fg3);white-space:nowrap}
+  .legend i{width:14px;height:9px;border-radius:2px;display:inline-block}
+  .lg-high{background:rgba(248,81,73,.25);box-shadow:inset 0 -2px 0 rgba(248,81,73,.9)}
+  .lg-mid{background:rgba(210,153,34,.25);box-shadow:inset 0 -2px 0 rgba(210,153,34,.9)}
+  .lg-low{background:rgba(88,166,255,.2);box-shadow:inset 0 -2px 0 rgba(88,166,255,.8)}
   @media (max-width:860px){
     main{flex-direction:column}
     aside{width:auto;flex:0 0 auto;border-top:1px solid var(--line)}
@@ -160,17 +165,21 @@ const html = `<!DOCTYPE html>
   <span class="tag" id="engine">引擎加载中…</span>
   <div class="grow"></div>
   <div class="demo">
-    <button id="btnDemoHigh">看一篇「AI 味重」的</button>
-    <button id="btnDemoClean">看一篇「自然」的</button>
+    <button id="btnDemoHigh">试一段 AI 味重的</button>
+    <button id="btnDemoClean">试一段自然的</button>
   </div>
   <button id="btnTheme">🌙 夜间</button>
-  <button class="primary" id="btnClear">清空</button>
+  <button id="btnClear" title="清空正文">清空</button>
 </header>
 
 <main>
   <section id="left">
     <div id="bar">
-      <span class="hint">把正文贴进左边 —— 分数和高亮会实时出现。文字只留在你自己的浏览器里。</span>
+      <span class="hint">把正文贴进来，分数和高亮实时出现</span>
+      <span class="grow"></span>
+      <span class="legend"><i class="lg-high"></i>高频 AI 味词</span>
+      <span class="legend"><i class="lg-mid"></i>中等</span>
+      <span class="legend"><i class="lg-low"></i>句式/结构</span>
     </div>
     <div id="editor">
       <div id="hl"></div>
@@ -253,6 +262,26 @@ function esc(s){
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
+// 建议里的英文术语对普通中文作者不友好，显示时译成中文。
+// 只改「怎么显示」，引擎返回的字符串本身不动（CLI 用户可能反而想要原始规则名）。
+const TERM_CN = {
+  adverbs:'副词堆砌（缓缓/微微/轻轻）', body:'身体部位描写（眸子/眼底/嘴角勾起）',
+  abstract:'抽象装腔词（仿佛/宛如/某种）', connective:'连接词（然而/于是/与此同时）',
+  weather:'天气环境套话（夜色渐浓/晚风轻拂）', emotion:'情绪直给（心中涌起一阵…）',
+  'cliché':'陈词滥调', cliche:'陈词滥调',
+  repeated_opener:'段落开头重复', negation_then:'「不是…而是…」句式', parallel_triple:'排比三连',
+  golden_ending:'段尾拔高', direct_emotion:'情绪直说', stiff_dialogue:'对白太完整',
+  translationese:'翻译腔', long_sentence:'超长句', dash_flood:'破折号刷屏', ellipsis_flood:'省略号刷屏',
+};
+function cnTerm(text){
+  let out = String(text);
+  for (const [en, cn] of Object.entries(TERM_CN)){
+    out = out.split('「' + en + '」').join('「' + cn + '」')
+             .split(en).join(cn);
+  }
+  return out;
+}
+
 function paintMarks(text, spans){
   if (!spans || !spans.length){ hl.innerHTML = esc(text) + '\\n'; return; }
   const sorted = [...spans].sort((a,b)=>a.start-b.start);
@@ -316,11 +345,11 @@ function run(){
   const st = c.stats || {};
   const br = (c.counts && c.counts.breaks) || {};
   $('sBreaks').innerHTML = [
-    ['词库密度', (br.lexiconDensity ?? 0).toFixed(1)],
-    ['句式均匀', (br.uniformity ?? 0).toFixed(1)],
-    ['结构规则', (br.structureDensity ?? 0).toFixed(1)],
-    ['字数', st.words ?? 0],
-  ].map(([k,v]) => '<div><span>' + k + '</span><b>' + v + '</b></div>').join('');
+    ['词库密度', (br.lexiconDensity ?? 0).toFixed(1), '每千字命中 AI 味词库的次数，越高越像 AI'],
+    ['句式均匀', (br.uniformity ?? 0).toFixed(1), '段落/句长越整齐分越高（0~22），越整齐越像机器'],
+    ['结构规则', (br.structureDensity ?? 0).toFixed(1), '排比、复读开头、段尾拔高等结构问题的密度'],
+    ['字数', st.words ?? 0, '正文实字数（不含标点空格）'],
+  ].map(([k,v,tip]) => '<div title="' + tip + '"><span>' + k + '</span><b>' + v + '</b></div>').join('');
 
   const words = (top || []).slice(0, 18);
   $('topWords').innerHTML = words.length
@@ -337,7 +366,7 @@ function run(){
     : '<p class="hint">没有需要改的段落。</p>';
 
   $('sugs').innerHTML = (c.suggestions && c.suggestions.length)
-    ? c.suggestions.map(s => '<li>' + esc(s) + '</li>').join('')
+    ? c.suggestions.map(s => '<li>' + esc(cnTerm(s)) + '</li>').join('')
     : '<li class="hint">—</li>';
 
   const paras = (text.match(/\\n\\s*\\n/) ? text.split(/\\n\\s*\\n/).length : 1);
