@@ -16,7 +16,9 @@ node cli.mjs deslop 稿子.txt --dry-run # 看会改哪几段、省多少 token
 node cli.mjs deslop 稿子.txt          # 真改，回填后原文其余部分不动
 ```
 
-也带一个**双击即用的本地网页工作台**（`app/`）：粘正文、看高亮、生成提示词、回填、改完看分数。
+**不想装任何东西？** 直接打开 [`web/dsnovel-web.html`](web/dsnovel-web.html) —— 单文件网页版，双击就能用，打分完全在你的浏览器里跑，文字不上传。
+
+也带一个**功能完整的本地网页工作台**（`app/`）：粘正文、看高亮、生成提示词、回填、改完看分数。
 
 ---
 
@@ -60,6 +62,24 @@ node cli.mjs --help
 常用开关：`--dry-run`（只算不改）、`--max N`（最多改几段）、`--budget N`（送出字数上限）、
 `--provider`、`--model`、`--temperature`、`--json`。
 
+## 网页演示（零安装，推荐先试）
+
+```bash
+open web/dsnovel-web.html      # macOS
+start web\dsnovel-web.html     # Windows
+```
+
+单文件、无外部依赖、纯前端。可以用鼠标把 `.txt` 拖进去，也可以点页面上的
+「看一篇『AI 味重』的」和「看一篇『自然』的」直接对比效果（实测同一套引擎：
+AI 味样例 81 分，自然样例 2 分）。
+
+它和 CLI 用的是**同一份打分代码**——`web/dsnovel-web.html` 由
+`node tools/build-web.mjs` 从 `lib/` 直接拼接生成，`test/web-parity.test.mjs`
+会用全部样例对拍，差一分就报错。所以网页版和命令行的分数永远一致。
+
+> 网页版只做**检测**（打分 + 高亮 + 建议）。真正「只把命中段落发给模型改写」
+> 那一步需要模型 key，在 CLI 或 `app/` 里做。
+
 ## 网页工作台（可选）
 
 ```bash
@@ -76,6 +96,8 @@ Windows 上直接双击 `app/启动.cmd`。界面里能做：实时高亮、勾�
 node --test test/detect.test.mjs test/patch.test.mjs test/roundtrip.test.mjs
 node test/mock-llm.selftest.mjs          # 本地 mock 模型自检，不联网不花钱
 node tools/calib.mjs                     # 全部样例分数表（校准证据）
+node tools/build-web.mjs                 # 重新生成单文件网页版
+node --test test/web-parity.test.mjs     # 网页版与 CLI 分数一致性对拍
 ```
 
 `roundtrip.test.mjs` 钉住一条不变量：`analyze(改后).score <= analyze(原文).score` ——
@@ -94,7 +116,8 @@ dsnovel/
 │     ├─ rules.mjs         打分规则：词库密度 + 结构模式 → penalty → score
 │     ├─ analyze.mjs       analyze(text, opts) 对外唯一入口
 │     └─ patch.mjs         选段、构造 prompt、解析返回、倒序回填
-├─ app/                    本地网页工作台（零依赖）
+├─ app/                    本地网页工作台（零依赖，功能完整）
+├─ web/dsnovel-web.html    单文件网页演示（零安装，只做检测）
 ├─ test/                   42 个用例 + mock LLM + 15 篇样例
 └─ tools/                  校准与调试小工具
 ```

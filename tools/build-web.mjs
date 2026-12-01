@@ -1,0 +1,394 @@
+#!/usr/bin/env node
+/**
+ * tools/build-web.mjs —— 把打分子引擎打成一个自包含的单文件 HTML。
+ *
+ * 为什么要有这个：GitHub 上没人会为了「试一下」去 clone + 装 Node + 跑命令。
+ * 一个双击就能开的 HTML，打开就能贴文字看分数，转化门槛 ≈ 0，而且能直接托管到
+ * GitHub Pages。
+ *
+ * 做法：把 lib/core/{segment,rules}.mjs 和 lib/lexicon.data.mjs 原样读进来，
+ * 去掉 import/export 关键字，塞进一个 IIFE。**不重写任何逻辑**——引擎只有一份，
+ * 单文件版只是它的浏览器包装，所以两边永远不会算出不同的分。
+ *
+ * 用法：node tools/build-web.mjs [--out 路径]
+ * 默认输出 web/dsnovel-web.html
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.dirname(HERE);
+
+const OUT = (() => {
+  const i = process.argv.indexOf('--out');
+  if (i !== -1 && process.argv[i + 1]) return path.resolve(process.argv[i + 1]);
+  return path.join(ROOT, 'web', 'dsnovel-web.html');
+})();
+
+/** 读源码并抹掉 ES module 的 import/export 外壳，保留全部实现。 */
+function strip(src) {
+  return src
+    // 去掉相对 import（打进同一个 IIFE 里了，直接引用同作用域的符号）
+    .replace(/^import\s+[^;]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
+    // export function / export const / export async function
+    .replace(/^export\s+(async\s+)?function\s+/gm, '$1function ')
+    .replace(/^export\s+const\s+/gm, 'const ')
+    .replace(/^export\s+let\s+/gm, 'let ')
+    .replace(/^export\s+class\s+/gm, 'class ')
+    .replace(/^export\s+default\s+[^;]+;?\s*$/gm, '')
+    .replace(/^export\s*\{[^}]*\};?\s*$/gm, '');
+}
+
+function read(rel) {
+  const p = path.join(ROOT, rel);
+  if (!fs.existsSync(p)) throw new Error('缺少源文件：' + rel);
+  return fs.readFileSync(p, 'utf8');
+}
+
+const files = [
+  ['lib/core/segment.mjs', 'S'],
+  ['lib/lexicon.data.mjs', 'L'],
+  ['lib/core/rules.mjs', 'R'],
+  ['lib/core/patch.mjs', 'P'], // buildUnits 在这里：网页版也要「命中段落」列表
+];
+
+let engine = '';
+for (const [rel] of files) {
+  // 每个模块包一层：同名符号（如 countWords）只在各自作用域里定义一次，
+  // 但 rules.mjs 要用 segment.mjs 的东西，所以顺序拼接 + 共享作用域。
+  engine += `\n/* ==================== ${rel} ==================== */\n`;
+  engine += strip(read(rel));
+}
+
+// analyze 只是 rules 的再导出，单文件版里直接用规则层的 analyze。
+const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>dsnovel · 中文小说去 AI 味检测（网页版，无需安装）</title>
+<meta name="description" content="贴一段中文小说，本地算 AI 味分数并高亮该改的地方。纯前端、零安装、不上传任何文字。" />
+<style>
+  :root{
+    --bg:#ffffff; --bg2:#f6f8fa; --bg3:#eef1f4; --fg:#1f2328; --fg2:#57606a; --fg3:#8c959f;
+    --line:#d8dee4; --line2:#d0d7de; --acc:#0969da; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e;
+    --sel:rgba(9,105,218,.08); --shadow:0 12px 40px rgba(15,23,42,.12);
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  html[data-theme="dark"]{
+    --bg:#0d1117; --bg2:#161b22; --bg3:#21262d; --fg:#e6edf3; --fg2:#8b949e; --fg3:#6e7681;
+    --line:#30363d; --line2:#3d444d; --acc:#58a6ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149;
+    --sel:rgba(88,166,255,.10); --shadow:0 12px 40px rgba(0,0,0,.5);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:14px;line-height:1.6}
+  header{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line);
+    background:var(--bg2);position:sticky;top:0;z-index:10;flex-wrap:wrap}
+  header h1{margin:0;font-size:15px;font-weight:650}
+  header h1 small{color:var(--fg3);font-weight:400;font-size:12px;margin-left:6px}
+  .grow{flex:1}
+  .tag{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--fg2)}
+  button{font-family:inherit;font-size:13px;padding:6px 12px;border-radius:6px;border:1px solid var(--line2);
+    background:var(--bg3);color:var(--fg);cursor:pointer}
+  button:hover{border-color:var(--acc);color:var(--acc)}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  button.primary:hover{opacity:.88;color:#fff}
+  main{display:flex;min-height:calc(100vh - 52px)}
+  #left{flex:1;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+  #bar{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--bg2);
+    border-bottom:1px solid var(--line);flex-wrap:wrap}
+  #editor{position:relative;flex:1;min-height:420px;overflow:hidden}
+  #hl,#ta{position:absolute;inset:0;margin:0;padding:16px 18px;font-family:var(--font);font-size:15px;
+    line-height:1.9;white-space:pre-wrap;word-wrap:break-word;word-break:break-word;
+    overflow-wrap:break-word;border:0;letter-spacing:0}
+  #hl{color:var(--fg);overflow:auto;pointer-events:none;z-index:1}
+  #ta{background:transparent;color:transparent;caret-color:var(--acc);resize:none;outline:none;
+    z-index:2;overflow:auto}
+  #ta::selection{background:rgba(9,105,218,.25)}
+  #hl mark{background:transparent;border-radius:3px;padding:1px 0}
+  #hl mark.high{background:rgba(248,81,73,.22);box-shadow:inset 0 -2px 0 rgba(248,81,73,.85)}
+  #hl mark.mid{background:rgba(210,153,34,.22);box-shadow:inset 0 -2px 0 rgba(210,153,34,.85)}
+  #hl mark.low{background:rgba(88,166,255,.16);box-shadow:inset 0 -2px 0 rgba(88,166,255,.75)}
+  #hl mark.info{background:rgba(124,92,255,.14);box-shadow:inset 0 -2px 0 rgba(124,92,255,.6)}
+  aside{width:380px;flex:0 0 380px;display:flex;flex-direction:column;background:var(--bg2);min-height:0}
+  #score{padding:16px 18px;border-bottom:1px solid var(--line)}
+  .big{display:flex;align-items:baseline;gap:10px}
+  .big .n{font-family:var(--mono);font-size:38px;font-weight:700;line-height:1}
+  .lv{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid}
+  .lv.clean{color:var(--ok);border-color:var(--ok)} .lv.light{color:var(--acc);border-color:var(--acc)}
+  .lv.medium{color:var(--warn);border-color:var(--warn)} .lv.heavy{color:var(--bad);border-color:var(--bad)}
+  .track{height:7px;border-radius:99px;margin-top:12px;
+    background:linear-gradient(90deg,var(--ok),var(--acc),var(--warn),var(--bad));position:relative;opacity:.32}
+  .track i{position:absolute;top:-3px;width:3px;height:13px;background:var(--fg);border-radius:2px}
+  .hint{color:var(--fg3);font-size:12px}
+  .breaks{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin-top:12px;font-size:12px;color:var(--fg2)}
+  .breaks div{display:flex;justify-content:space-between}
+  .breaks b{font-family:var(--mono);color:var(--fg);font-weight:600}
+  .panel{flex:1;overflow:auto;min-height:0}
+  .sect{padding:12px 18px;border-bottom:1px solid var(--line)}
+  .sect h3{margin:0 0 8px;font-size:12px;color:var(--fg3);font-weight:600;letter-spacing:.4px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:12px;padding:2px 8px;border-radius:6px;background:var(--bg3);border:1px solid var(--line);
+    color:var(--fg2);cursor:pointer}
+  .chip:hover{border-color:var(--acc);color:var(--fg)}
+  .chip b{color:var(--bad);font-family:var(--mono)}
+  ul.sug{margin:0;padding-left:18px;color:var(--fg2);font-size:12.5px;line-height:1.7}
+  .unit{display:flex;gap:8px;padding:6px 8px;border-radius:6px;font-size:12px;color:var(--fg2)}
+  .unit:hover{background:var(--bg3)}
+  .unit .sc{font-family:var(--mono);font-weight:700;color:var(--warn);min-width:26px}
+  .unit .l2{display:block;color:var(--fg3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  #ta-note{padding:6px 12px;border-top:1px solid var(--line);background:var(--bg2);
+    color:var(--fg3);font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
+  footer{padding:14px 18px;border-top:1px solid var(--line);color:var(--fg3);font-size:12px;
+    text-align:center;line-height:1.8}
+  footer a{color:var(--acc);text-decoration:none}
+  .demo{display:flex;gap:6px;flex-wrap:wrap}
+  @media (max-width:860px){
+    main{flex-direction:column}
+    aside{width:auto;flex:0 0 auto;border-top:1px solid var(--line)}
+    #left{border-right:0}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>dsnovel <small>中文小说去 AI 味 · 检测</small></h1>
+  <span class="tag">纯前端 · 不上传</span>
+  <span class="tag" id="engine">引擎加载中…</span>
+  <div class="grow"></div>
+  <div class="demo">
+    <button id="btnDemoHigh">看一篇「AI 味重」的</button>
+    <button id="btnDemoClean">看一篇「自然」的</button>
+  </div>
+  <button id="btnTheme">🌙 夜间</button>
+  <button class="primary" id="btnClear">清空</button>
+</header>
+
+<main>
+  <section id="left">
+    <div id="bar">
+      <span class="hint">把正文贴进左边 —— 分数和高亮会实时出现。文字只留在你自己的浏览器里。</span>
+    </div>
+    <div id="editor">
+      <div id="hl"></div>
+      <textarea id="ta" spellcheck="false" placeholder="把小说正文贴到这里……
+
+例如：
+夜色渐浓，青云宗的山门被晚风轻拂，薄雾在石阶之间缓缓氤氲开来。少年立在断魂崖边，微微抬起眼眸，仿佛要把整片星河都收进眼底。"></textarea>
+    </div>
+    <div id="ta-note">
+      <span id="statChars">0 字</span>
+      <span id="statPara">0 段</span>
+      <span id="statSpan">0 处命中</span>
+    </div>
+  </section>
+
+  <aside>
+    <div id="score">
+      <div class="big">
+        <span class="n" id="sNum">–</span>
+        <span class="lv" id="sLv" style="display:none">–</span>
+      </div>
+      <div class="hint" style="margin-top:6px">AI 味分数：<b>0~100，越高越像 AI 写的</b>（0=干净，70+ 重度）</div>
+      <div class="track"><i id="sMark" style="left:0"></i></div>
+      <div class="breaks" id="sBreaks"></div>
+    </div>
+    <div class="panel">
+      <div class="sect">
+        <h3>高频 AI 味词</h3>
+        <div class="chips" id="topWords"><span class="hint">先贴一段文字</span></div>
+      </div>
+      <div class="sect">
+        <h3>命中段落 <span id="unitCount" style="color:var(--fg3);font-weight:400"></span></h3>
+        <div id="units"><p class="hint">还没有结果。</p></div>
+      </div>
+      <div class="sect">
+        <h3>改法建议</h3>
+        <ul class="sug" id="sugs"><li class="hint">—</li></ul>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  这是 <a href="https://github.com/ymtao0908-lgtm/dsnovel" target="_blank" rel="noopener">dsnovel</a> 的<b>网页演示版</b>：同一个打分引擎，跑在你的浏览器里。<br />
+  完整版还能「只把命中段落发给模型改写、其余原文一字不动」——那是省 token 的核心，需要 <code>node cli.mjs deslop</code>。<br />
+  分数是相对指标，不是 AIGC 检测通过率。目标是<b>让读者读着不像 AI 写的</b>。
+</footer>
+
+<script>
+/* ============================================================
+   引擎：以下代码由 tools/build-web.mjs 从 lib/ 自动生成，请勿手改。
+   改引擎请改 lib/core/*.mjs，然后跑 node tools/build-web.mjs
+   ============================================================ */
+(function(){
+${engine}
+
+/* ============================================================
+   演示页交互（这一段是手写的，不属于引擎）
+   ============================================================ */
+const $ = (id) => document.getElementById(id);
+const ta = $('ta'), hl = $('hl');
+
+const DEMO_HIGH = \`夜色渐浓，青云宗的山门被晚风轻拂，薄雾在石阶之间缓缓氤氲开来。少年立在断魂崖边，微微抬起眼眸，仿佛要把整片星河都收进眼底。他的指尖轻轻一颤，心底深处涌起一阵难以言喻的情绪。那是少年一生都要走完的路。那是少年不肯低头的执念。那是少年不能认输的宿命。
+
+他缓步走上崖顶的青石，夜风扑面而来，衣袂被吹得猎猎作响。他缓缓闭上双眼，似乎在聆听来自血脉深处的呼唤。在这一刻，他心中升起一股莫可名状的寒意。这是命运的齿轮在转动。这是宿命的宣判在落下。这是无法逃避的命运。
+
+“你当真要走这一步？”老者在夜色里缓缓开口。少年没有回头，只是微微扬起唇角，眼底亮得近乎灼人。“有些路从来没有人走通过，可是总得有人先去走。”他的声音很轻，却仿佛有千钧之重。“那我便先走。”少年说。那是他此生唯一的选择。那是他此生唯一的答案。\`;
+
+const DEMO_CLEAN = \`老赵把三轮车停在巷口，先摘下帽子扇了两下，才想起来忘了锁车。
+
+“面呢？”他冲里头喊。
+
+“锅还没开。”她探头出来，额头上有一道白印，是刚才靠着墙睡出来的。
+
+老赵不说话了。他从兜里摸出半包烟，抽出两根比了比，把长的那根又塞回去，短的点上。烟灰落在他鞋面上，他低头看了一眼，没拍。
+
+巷子那头有人在剁什么东西，一下一下的，不紧不慢。\`;
+
+function esc(s){
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function paintMarks(text, spans){
+  if (!spans || !spans.length){ hl.innerHTML = esc(text) + '\\n'; return; }
+  const sorted = [...spans].sort((a,b)=>a.start-b.start);
+  let out = '', pos = 0;
+  for (const s of sorted){
+    if (s.start < pos) continue;
+    out += esc(text.slice(pos, s.start));
+    const sv = Number(s.severity) || 0;
+    const cls = sv >= 0.9 ? 'high' : sv >= 0.6 ? 'mid' : sv >= 0.35 ? 'low' : 'info';
+    out += '<mark class="' + cls + '" title="' + esc(s.rule) + '">' + esc(text.slice(s.start, s.end)) + '</mark>';
+    pos = s.end;
+  }
+  out += esc(text.slice(pos));
+  hl.innerHTML = out + '\\n';
+}
+
+function renderEmpty(){
+  $('sNum').textContent = '–'; $('sLv').style.display = 'none';
+  $('sMark').style.left = '0%'; $('sBreaks').innerHTML = '';
+  $('topWords').innerHTML = '<span class="hint">先贴一段文字</span>';
+  $('units').innerHTML = '<p class="hint">还没有结果。</p>';
+  $('sugs').innerHTML = '<li class="hint">—</li>';
+  $('unitCount').textContent = '';
+  $('statChars').textContent = '0 字'; $('statPara').textContent = '0 段';
+  $('statSpan').textContent = '0 处命中';
+}
+
+function run(){
+  const text = ta.value;
+  if (!text.trim()){ paintMarks('', []); renderEmpty(); return; }
+
+  let c, units, top;
+  try {
+    c = analyze(text);
+    // 和服务端 runCheck() 同样的整理：analyze() 只给 spans/stats，
+    // 「逐段视图」和「高频词」要在上面再算一层，否则右侧两个面板永远是空的。
+    units = buildUnits(text, { spans: c.spans });
+    const m = new Map();
+    for (const sp of c.spans) {
+      const w = (sp.reasons && sp.reasons[0] && sp.reasons[0].word) || sp.text;
+      const cur = m.get(w);
+      if (cur) cur.n++;
+      else m.set(w, { word: w, n: 1, weight: (sp.reasons && sp.reasons[0] && sp.reasons[0].weight) || 0 });
+    }
+    top = [...m.values()].sort((a, b) => b.n * b.weight - a.n * a.weight).slice(0, 12);
+  }
+  catch (err){ console.error(err); $('engine').textContent = '引擎异常'; return; }
+
+  paintMarks(text, c.spans);
+
+  $('sNum').textContent = c.score;
+  const LV = {clean:'干净 · 很像人写的', light:'轻度', medium:'中度', heavy:'重度 AI 味'};
+  const lv = $('sLv');
+  lv.textContent = LV[c.level] || c.level;
+  lv.className = 'lv ' + c.level;
+  lv.style.display = '';
+  $('sNum').style.color =
+    ({clean:'var(--ok)', light:'var(--acc)', medium:'var(--warn)', heavy:'var(--bad)'})[c.level] || 'var(--fg)';
+  $('sMark').style.left = Math.min(99, Math.max(0, c.score)) + '%';
+
+  const st = c.stats || {};
+  const br = (c.counts && c.counts.breaks) || {};
+  $('sBreaks').innerHTML = [
+    ['词库密度', (br.lexiconDensity ?? 0).toFixed(1)],
+    ['句式均匀', (br.uniformity ?? 0).toFixed(1)],
+    ['结构规则', (br.structureDensity ?? 0).toFixed(1)],
+    ['字数', st.words ?? 0],
+  ].map(([k,v]) => '<div><span>' + k + '</span><b>' + v + '</b></div>').join('');
+
+  const words = (top || []).slice(0, 18);
+  $('topWords').innerHTML = words.length
+    ? words.map(w => '<span class="chip">' + esc(w.word) + ' <b>×' + w.n + '</b></span>').join('')
+    : '<span class="hint">没有命中词库条目，结构问题见下方建议。</span>';
+
+  $('unitCount').textContent = '（命中 ' + (units || []).length + ' 段）';
+  $('units').innerHTML = (units && units.length)
+    ? units.slice(0, 40).map(u => {
+        const prev = u.text.length > 60 ? u.text.slice(0, 60) + '…' : u.text;
+        return '<div class="unit"><span class="sc">' + (+u.score).toFixed(1) + '</span>'
+          + '<span class="l2">第 ' + u.line + ' 段 · ' + u.words + ' 字 · ' + esc(prev) + '</span></div>';
+      }).join('')
+    : '<p class="hint">没有需要改的段落。</p>';
+
+  $('sugs').innerHTML = (c.suggestions && c.suggestions.length)
+    ? c.suggestions.map(s => '<li>' + esc(s) + '</li>').join('')
+    : '<li class="hint">—</li>';
+
+  const paras = (text.match(/\\n\\s*\\n/) ? text.split(/\\n\\s*\\n/).length : 1);
+  $('statChars').textContent = (st.words ?? 0) + ' 字';
+  $('statPara').textContent = paras + ' 段';
+  $('statSpan').textContent = (c.spans || []).length + ' 处命中';
+}
+
+let timer = null;
+function schedule(){
+  clearTimeout(timer);
+  timer = setTimeout(run, 220);
+}
+ta.addEventListener('input', schedule);
+ta.addEventListener('scroll', () => { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; });
+
+$('btnClear').addEventListener('click', () => { ta.value = ''; run(); ta.focus(); });
+$('btnDemoHigh').addEventListener('click', () => { ta.value = DEMO_HIGH; run(); });
+$('btnDemoClean').addEventListener('click', () => { ta.value = DEMO_CLEAN; run(); });
+
+$('btnTheme').addEventListener('click', () => {
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+  try { localStorage.setItem('dsnovel-web-theme', dark ? 'light' : 'dark'); } catch(e){}
+  $('btnTheme').textContent = dark ? '🌙 夜间' : '☀️ 白天';
+});
+try {
+  if (localStorage.getItem('dsnovel-web-theme') === 'dark'){
+    document.documentElement.setAttribute('data-theme','dark');
+    $('btnTheme').textContent = '☀️ 白天';
+  }
+} catch(e){}
+
+$('engine').textContent = '引擎就绪 · 纯本地';
+renderEmpty();
+})();
+</script>
+</body>
+</html>
+`;
+
+fs.mkdirSync(path.dirname(OUT), { recursive: true });
+fs.writeFileSync(OUT, html, 'utf8');
+
+// GitHub Pages 从 /docs 目录发布，同一份 HTML 也写一份到 docs/index.html，
+// 这样 https://<user>.github.io/dsnovel/ 打开就是它。两处必须字节一致。
+const PAGES = path.join(ROOT, 'docs', 'index.html');
+fs.mkdirSync(path.dirname(PAGES), { recursive: true });
+fs.writeFileSync(PAGES, html, 'utf8');
+
+const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1);
+console.log('已生成：' + OUT);
+console.log('已同步：' + PAGES + '（GitHub Pages 入口）');
+console.log('体积：' + kb + ' KB（单文件，无外部依赖，可直接双击打开）');
