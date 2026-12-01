@@ -1623,8 +1623,10 @@ function run(){
   $('units').innerHTML = (units && units.length)
     ? units.slice(0, 40).map(u => {
         const prev = u.text.length > 60 ? u.text.slice(0, 60) + '…' : u.text;
+        // u.line 是「源文本行号」，不是段落序号：段落间有空行时行号会是 1/3/5，
+        // 跟「共 3 段」自相矛盾。段落序号用 u.id（0 基的段落索引）+1。
         return '<div class="unit"><span class="sc">' + (+u.score).toFixed(1) + '</span>'
-          + '<span class="l2">第 ' + u.line + ' 段 · ' + u.words + ' 字 · ' + esc(prev) + '</span></div>';
+          + '<span class="l2">第 ' + (u.id + 1) + ' 段 · ' + u.words + ' 字 · ' + esc(prev) + '</span></div>';
       }).join('')
     : '<p class="hint">没有需要改的段落。</p>';
 
