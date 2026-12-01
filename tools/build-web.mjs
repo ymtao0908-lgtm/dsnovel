@@ -322,12 +322,18 @@ function run(){
     // 和服务端 runCheck() 同样的整理：analyze() 只给 spans/stats，
     // 「逐段视图」和「高频词」要在上面再算一层，否则右侧两个面板永远是空的。
     units = buildUnits(text, { spans: c.spans });
+    // 一个 span 可能命中多个词（「缓缓氤氲」里含「缓缓」，合并后也可能塞多个 reason）。
+    // 早期版本只看 reasons[0].word，导致「微微」出现 2 次却只计 1 次。现在按每个 span 里
+    // 所有出现的词库词分别计一次，词频才跟原文对得上。
     const m = new Map();
     for (const sp of c.spans) {
-      const w = (sp.reasons && sp.reasons[0] && sp.reasons[0].word) || sp.text;
-      const cur = m.get(w);
-      if (cur) cur.n++;
-      else m.set(w, { word: w, n: 1, weight: (sp.reasons && sp.reasons[0] && sp.reasons[0].weight) || 0 });
+      const reasons = (sp.reasons && sp.reasons.length) ? sp.reasons : [{ word: sp.text, weight: 1 }];
+      for (const r of reasons) {
+        const w = r.word || sp.text;
+        const cur = m.get(w);
+        if (cur) cur.n++;
+        else m.set(w, { word: w, n: 1, weight: r.weight || 0 });
+      }
     }
     top = [...m.values()].sort((a, b) => b.n * b.weight - a.n * a.weight).slice(0, 12);
   }
