@@ -81,6 +81,16 @@
     text-align:center;line-height:1.8}
   footer a{color:var(--acc);text-decoration:none}
   .demo{display:flex;gap:6px;flex-wrap:wrap}
+  dialog{border:1px solid var(--line2);border-radius:12px;background:var(--bg);color:var(--fg);
+    padding:18px 20px;max-width:min(760px,92vw);box-shadow:var(--shadow)}
+  dialog::backdrop{background:rgba(15,23,42,.42)}
+  .dh{font-size:15px;font-weight:650}
+  .psum{font-size:12px;color:var(--fg2);background:var(--bg3);border:1px solid var(--line);
+    border-radius:6px;padding:8px 10px;margin-bottom:10px;line-height:1.7}
+  #promptBox{width:100%;height:min(46vh,340px);font-family:var(--mono);font-size:12px;line-height:1.65;
+    white-space:pre;overflow:auto;background:var(--bg2);border:1px solid var(--line2);
+    border-radius:6px;padding:10px;color:var(--fg);resize:vertical}
+  .dfoot{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
   .legend{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--fg3);white-space:nowrap}
   .legend i{width:14px;height:9px;border-radius:2px;display:inline-block}
   .lg-high{background:rgba(248,81,73,.25);box-shadow:inset 0 -2px 0 rgba(248,81,73,.9)}
@@ -103,6 +113,7 @@
     <button id="btnDemoHigh">试一段 AI 味重的</button>
     <button id="btnDemoClean">试一段自然的</button>
   </div>
+  <button class="primary" id="btnPrompt" title="生成一段可直接粘进任意 AI 对话框的改写指令，不需要填 key">复制改写提示词</button>
   <button id="btnTheme">🌙 夜间</button>
   <button id="btnClear" title="清空正文">清空</button>
 </header>
@@ -156,6 +167,20 @@
     </div>
   </aside>
 </main>
+
+<dialog id="dlgPrompt">
+  <div class="dh">改写提示词 <span class="hint" style="font-weight:400">免 Key · 复制后粘到任意 AI 对话框（DeepSeek / 豆包 / Claude / ChatGPT 都行）</span></div>
+  <p class="hint" style="margin:6px 0 10px">
+    它只把「AI 味最重的几段」连同前后一点上下文送出去，其余段落只给一个骨架 ——
+    所以比把整章丢给模型省一大截，模型也没机会乱改你没让它动的部分。
+  </p>
+  <div class="psum" id="promptStat"></div>
+  <textarea id="promptBox" spellcheck="false" readonly></textarea>
+  <div class="dfoot">
+    <button class="primary" id="btnCopyPrompt">复制到剪贴板</button>
+    <button id="btnClosePrompt">关闭</button>
+  </div>
+</dialog>
 
 <footer>
   这是 <a href="https://github.com/ymtao0908-lgtm/dsnovel" target="_blank" rel="noopener">dsnovel</a> 的<b>网页演示版</b>：同一个打分引擎，跑在你的浏览器里。<br />
@@ -1653,6 +1678,68 @@ function schedule(){
 }
 ta.addEventListener('input', schedule);
 ta.addEventListener('scroll', () => { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; });
+
+$('btnPrompt').addEventListener('click', () => {
+  const text = ta.value;
+  if (!text.trim()){ alert('先把一段正文贴进来。'); ta.focus(); return; }
+  let c;
+  try { c = analyze(text); } catch(e){ alert('检测失败：' + e.message); return; }
+
+  const all = buildUnits(text, { spans: c.spans });
+  const picked = all.filter(u => u.score >= 1)
+                     .sort((a,b) => b.score - a.score)
+                     .slice(0, 40);
+
+  if (!picked.length){
+    $('promptStat').textContent = '这篇的 AI 味已经很低（没有分值 ≥ 1 的段落），大概不需要改。';
+    $('promptBox').value = '（没有需要改写的段落）';
+    $('dlgPrompt').showModal();
+    return;
+  }
+
+  let built;
+  try {
+    built = buildMessages(text, all, { mode: 'deslop', selected: picked, withContext: true });
+  } catch(e){ alert('生成提示词失败：' + e.message); return; }
+
+  const sys = built.messages.find(m => m.role === 'system');
+  const usr = built.messages.find(m => m.role === 'user');
+  const SEP = '【系统指令】' + '\n';
+  const MID = '\n\n' + '【正文】' + '\n';
+  const full = SEP + sys.content + MID + usr.content;
+
+  const totalWords = (c.stats && c.stats.words) || 0;
+  const sent = picked.reduce((a,u) => a + u.words, 0);
+  const pct = totalWords ? (sent / totalWords * 100).toFixed(1) : '0';
+  // 短稿（<800字）几乎整篇都要改，省不了 token —— 如实说明，别让「只送出 100%」看起来像 bug。
+  const pctNum = Number(pct);
+  const saveNote = (totalWords < 800)
+    ? '（短稿省不了 token：总共才 ' + totalWords + ' 字，系统提示本身就占一大块。稿子越长省得越多。）'
+    : (pctNum < 100 ? '，其余段落只给骨架，模型改不到' : '');
+  $('promptStat').innerHTML =
+    '选中 <b>' + picked.length + '</b> 段要改 · 这些段共 <b>' + sent + '</b> 字'
+    + ' · 全文 ' + totalWords + ' 字，送出约 <b>' + pct + '%</b>' + saveNote + '。<br>'
+    + '提示词约 ' + full.length + ' 字符。模型的回复按里面的 JSON 契约原样贴回去就能回填。';
+
+  $('promptBox').value = full;
+  $('dlgPrompt').showModal();
+});
+
+$('btnCopyPrompt').addEventListener('click', async () => {
+  const box = $('promptBox');
+  try {
+    await navigator.clipboard.writeText(box.value);
+    $('btnCopyPrompt').textContent = '已复制 ✓';
+    setTimeout(() => { $('btnCopyPrompt').textContent = '复制到剪贴板'; }, 1600);
+  } catch(e){
+    box.focus(); box.select();
+    try { document.execCommand('copy'); $('btnCopyPrompt').textContent = '已复制 ✓'; }
+    catch(_){ $('btnCopyPrompt').textContent = '请手动全选复制'; }
+    setTimeout(() => { $('btnCopyPrompt').textContent = '复制到剪贴板'; }, 1600);
+  }
+});
+
+$('btnClosePrompt').addEventListener('click', () => $('dlgPrompt').close());
 
 $('btnClear').addEventListener('click', () => { ta.value = ''; run(); ta.focus(); });
 $('btnDemoHigh').addEventListener('click', () => { ta.value = DEMO_HIGH; run(); });
