@@ -6,3 +6,9 @@
 127.0.0.1 - - [01/Dec/2026 11:00:08] "GET /plugins/dsh-connect-qoder/usage?region=qoder-cn HTTP/1.1" 404 -
 127.0.0.1 - - [01/Dec/2026 11:30:09] code 404, message File not found
 127.0.0.1 - - [01/Dec/2026 11:30:09] "GET /plugins/dsh-connect-qoder/usage?region=qoder-cn HTTP/1.1" 404 -
+127.0.0.1 - - [01/Dec/2026 12:00:09] code 404, message File not found
+127.0.0.1 - - [01/Dec/2026 12:00:09] "GET /plugins/dsh-connect-qoder/usage?region=qoder-cn HTTP/1.1" 404 -
+127.0.0.1 - - [01/Dec/2026 12:05:25] code 404, message File not found
+127.0.0.1 - - [01/Dec/2026 12:05:25] "GET /plugins/dsh-connect-trae/usage?region=cn HTTP/1.1" 404 -
+127.0.0.1 - - [01/Dec/2026 12:05:37] code 404, message File not found
+127.0.0.1 - - [01/Dec/2026 12:05:37] "GET /plugins/dsh-connect-trae/usage?region=cn HTTP/1.1" 404 -

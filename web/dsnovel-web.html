@@ -90,7 +90,12 @@
   #promptBox{width:100%;height:min(46vh,340px);font-family:var(--mono);font-size:12px;line-height:1.65;
     white-space:pre;overflow:auto;background:var(--bg2);border:1px solid var(--line2);
     border-radius:6px;padding:10px;color:var(--fg);resize:vertical}
-  .dfoot{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+  .dfoot{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;align-items:center}
+  .backfill{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line2)}
+  #backfillBox{width:100%;height:110px;font-family:var(--mono);font-size:12px;line-height:1.6;
+    background:var(--bg2);border:1px solid var(--line2);border-radius:6px;padding:8px;color:var(--fg);
+    resize:vertical}
+  #backfillMsg.ok{color:var(--ok)} #backfillMsg.bad{color:var(--bad)}
   .legend{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--fg3);white-space:nowrap}
   .legend i{width:14px;height:9px;border-radius:2px;display:inline-block}
   .lg-high{background:rgba(248,81,73,.25);box-shadow:inset 0 -2px 0 rgba(248,81,73,.9)}
@@ -100,20 +105,38 @@
     main{flex-direction:column}
     aside{width:auto;flex:0 0 auto;border-top:1px solid var(--line)}
     #left{border-right:0}
+    #editor{min-height:200px}
+    header{gap:8px;padding:10px 12px}
+    header h1{font-size:14px}
+    /* 手机上顶栏按钮过多，把次要按钮缩成小号，避免乱换行 */
+    header button{padding:5px 9px;font-size:12px}
+    .demo button{padding:5px 9px;font-size:12px}
+    #score{padding:12px 14px}
+    .big .n{font-size:30px}
+    .sect{padding:10px 14px}
+    dialog{padding:14px;max-width:94vw}
+    #promptBox{height:38vh}
+  }
+  @media (max-width:520px){
+    /* 窄屏：顶栏两行内解决，示例按钮折行也不挤 */
+    header h1 small{display:none}
+    .demo{order:3;width:100%;justify-content:flex-start}
+    #editor{min-height:160px}
+    .legend{display:none} /* 图例在手机上省掉，颜色含义在说明里 */
   }
 </style>
 </head>
 <body>
 <header>
-  <h1>dsnovel <small>中文小说去 AI 味 · 检测</small></h1>
-  <span class="tag">纯前端 · 不上传</span>
-  <span class="tag" id="engine">引擎加载中…</span>
+  <h1>dsnovel <small>中文小说去 AI 味</small></h1>
+  <span class="tag" id="engine" title="所有计算都在你的浏览器里完成，文字不会上传到任何服务器">纯本地 · 不上传</span>
   <div class="grow"></div>
   <div class="demo">
     <button id="btnDemoHigh">试一段 AI 味重的</button>
     <button id="btnDemoClean">试一段自然的</button>
   </div>
   <button class="primary" id="btnPrompt" title="生成一段可直接粘进任意 AI 对话框的改写指令，不需要填 key">复制改写提示词</button>
+  <button id="btnUndoBackfill" style="display:none" title="把正文还原到回填之前">↶ 撤销回填</button>
   <button id="btnTheme">🌙 夜间</button>
   <button id="btnClear" title="清空正文">清空</button>
 </header>
@@ -121,7 +144,7 @@
 <main>
   <section id="left">
     <div id="bar">
-      <span class="hint">把正文贴进来，分数和高亮实时出现</span>
+      <span class="hint" id="barHint">把正文贴进来，分数和高亮实时出现</span>
       <span class="grow"></span>
       <span class="legend"><i class="lg-high"></i>高频 AI 味词</span>
       <span class="legend"><i class="lg-mid"></i>中等</span>
@@ -179,6 +202,20 @@
   <div class="dfoot">
     <button class="primary" id="btnCopyPrompt">复制到剪贴板</button>
     <button id="btnClosePrompt">关闭</button>
+  </div>
+
+  <div class="backfill">
+    <div class="dh" style="font-size:13px;margin-bottom:6px">改好了？把模型的回复贴回来</div>
+    <p class="hint" style="margin:0 0 8px">
+      模型会回一段 JSON（形如 <code>[{"i":0,"t":"改好的第1段"}]</code>）。整段粘进下面，点「回填」，
+      本地按段号写回原文，其余段落一个字都不动。长度离谱或段号对不上的会被自动拒收。
+    </p>
+    <textarea id="backfillBox" spellcheck="false"
+      placeholder='把模型回的那段 JSON 整个粘进来，例如：[{"i":0,"t":"夜色压下来，..."},{"i":1,"t":"..."}]'></textarea>
+    <div class="dfoot" style="margin-top:8px">
+      <span id="backfillMsg" class="hint" style="margin-right:auto"></span>
+      <button class="primary" id="btnBackfill">回填到正文</button>
+    </div>
   </div>
 </dialog>
 
@@ -1527,6 +1564,10 @@ function savings(text, units, selected) {
 const $ = (id) => document.getElementById(id);
 const ta = $('ta'), hl = $('hl');
 
+// 极简撤销栈：只记录「回填」造成的整体替换（演示页不做通用编辑器历史，那成本太高）。
+// 回填前把旧正文压栈，按钮可一键还原——因为 ta.value 是被程序改的，浏览器原生 Ctrl+Z 不认。
+const undoStack = [];
+
 const DEMO_HIGH = `夜色渐浓，青云宗的山门被晚风轻拂，薄雾在石阶之间缓缓氤氲开来。少年立在断魂崖边，微微抬起眼眸，仿佛要把整片星河都收进眼底。他的指尖轻轻一颤，心底深处涌起一阵难以言喻的情绪。那是少年一生都要走完的路。那是少年不肯低头的执念。那是少年不能认输的宿命。
 
 他缓步走上崖顶的青石，夜风扑面而来，衣袂被吹得猎猎作响。他缓缓闭上双眼，似乎在聆听来自血脉深处的呼唤。在这一刻，他心中升起一股莫可名状的寒意。这是命运的齿轮在转动。这是宿命的宣判在落下。这是无法逃避的命运。
@@ -1599,6 +1640,8 @@ function renderEmpty(){
 
 function run(){
   const text = ta.value;
+  const bh = $('barHint');
+  if (bh) bh.style.display = text.trim() ? 'none' : '';
   if (!text.trim()){ paintMarks('', []); renderEmpty(); return; }
 
   let c, units, top;
@@ -1722,6 +1765,12 @@ $('btnPrompt').addEventListener('click', () => {
     + '提示词约 ' + full.length + ' 字符。模型的回复按里面的 JSON 契约原样贴回去就能回填。';
 
   $('promptBox').value = full;
+  // 记住这一刻的原文快照和段落表：回填时要用同一份，否则用户在正文里改了字，
+  // 段号就对不上了。回填完成后会清零，避免拿旧快照改新正文。
+  window.__dsnLast = { text: text, units: all, picked: picked.map(u => u.id) };
+  $('backfillBox').value = '';
+  $('backfillMsg').textContent = '';
+  $('backfillMsg').className = 'hint';
   $('dlgPrompt').showModal();
 });
 
@@ -1737,6 +1786,63 @@ $('btnCopyPrompt').addEventListener('click', async () => {
     catch(_){ $('btnCopyPrompt').textContent = '请手动全选复制'; }
     setTimeout(() => { $('btnCopyPrompt').textContent = '复制到剪贴板'; }, 1600);
   }
+});
+
+$('btnBackfill').addEventListener('click', () => {
+  const msg = $('backfillMsg');
+  const setMsg = (t, cls) => { msg.textContent = t; msg.className = cls || 'hint'; };
+  const snap = window.__dsnLast;
+  if (!snap || !snap.units){ setMsg('先点上面的「复制改写提示词」生成一轮，再来回填。', 'bad'); return; }
+  if (ta.value !== snap.text){
+    setMsg('正文在生成提示词之后改过了，段号可能对不上。请重新生成提示词再回填。', 'bad'); return;
+  }
+  const raw = $('backfillBox').value;
+  if (!raw.trim()){ setMsg('还没粘模型回复。', 'bad'); return; }
+
+  const parsed = parsePatches(raw);
+  if (parsed.error){
+    setMsg('没解析出 JSON 数组：' + parsed.error + '。确认模型回的是 [{“i”:0,“t”:“…”}] 这种格式。', 'bad');
+    return;
+  }
+  if (!parsed.patches.length){ setMsg('解析到了 JSON，但里面没有可用的 {i,t} 条目。', 'bad'); return; }
+
+  const resolved = resolvePatches(snap.units, parsed.patches);
+  if (!resolved.patches.length){
+    setMsg('有 ' + parsed.patches.length + ' 条，但一条都对不上要改的段落（段号或相似度不够）。', 'bad');
+    return;
+  }
+
+  const applied = applyPatches(snap.text, snap.units, resolved.patches);
+  const okN = applied.applied.length;
+  const rejN = applied.rejected.length;
+
+  if (!okN){
+    const reasons = {};
+    for (const r of applied.rejected) (reasons[r.why] = (reasons[r.why] || 0) + 1);
+    setMsg('一条都没落地：' + JSON.stringify(reasons) + '（长度比超出 0.5~3.0 或段号不认识会被拒）。', 'bad');
+    return;
+  }
+
+  // 写回编辑器并重算。压一份旧的到撤销栈，供顶部「撤销回填」按钮还原。
+  undoStack.push(ta.value);
+  if (undoStack.length > 20) undoStack.shift();
+  $('btnUndoBackfill').style.display = '';
+  ta.value = applied.text;
+  window.__dsnLast = null;      // 快照用掉了，清掉防误用
+  run();
+  const delta = '';
+  setMsg('已回填 ' + okN + ' 段' + (rejN ? '，拒收 ' + rejN + ' 段（' + JSON.stringify(
+    applied.rejected.reduce((a,r)=>{a[r.why]=(a[r.why]||0)+1;return a;},{})) + '）' : '') +
+    '。正文分数已重算，不满意点顶部「↶ 撤销回填」。', 'ok');
+  $('backfillBox').value = '';
+  setTimeout(() => { $('dlgPrompt').close(); }, 1200);
+});
+
+$('btnUndoBackfill').addEventListener('click', () => {
+  if (!undoStack.length) return;
+  ta.value = undoStack.pop();
+  if (!undoStack.length) $('btnUndoBackfill').style.display = 'none';
+  run();
 });
 
 $('btnClosePrompt').addEventListener('click', () => $('dlgPrompt').close());
