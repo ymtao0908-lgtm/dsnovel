@@ -273,11 +273,14 @@ const TERM_CN = {
   golden_ending:'段尾拔高', direct_emotion:'情绪直说', stiff_dialogue:'对白太完整',
   translationese:'翻译腔', long_sentence:'超长句', dash_flood:'破折号刷屏', ellipsis_flood:'省略号刷屏',
 };
+const TERM_ORDER = Object.keys(TERM_CN).sort((a, b) => b.length - a.length);
 function cnTerm(text){
   let out = String(text);
-  for (const [en, cn] of Object.entries(TERM_CN)){
-    out = out.split('「' + en + '」').join('「' + cn + '」')
-             .split(en).join(cn);
+  // 长 key 先换（direct_emotion 必须早于 emotion），否则短词会把长词截断成
+  // 「direct_情绪直给」这种半截结果。
+  for (const en of TERM_ORDER){
+    out = out.split('「' + en + '」').join('「' + TERM_CN[en] + '」')
+             .split(en).join(TERM_CN[en]);
   }
   return out;
 }
