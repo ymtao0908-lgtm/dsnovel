@@ -21,11 +21,13 @@
     "node": ">=20.11.0"
   },
   "scripts": {
-    "test": "node --test test/detect.test.mjs test/patch.test.mjs test/roundtrip.test.mjs",
+    "test": "node --test test/*.test.mjs",
     "selftest": "node test/mock-llm.selftest.mjs",
     "check": "node cli.mjs check",
     "calib": "node tools/calib.mjs",
-    "app": "node app/server.mjs"
+    "app": "node app/server.mjs",
+    "build:web": "node tools/build-web.mjs",
+    "shot": "node tools/make-shot.mjs"
   },
   "keywords": [
     "chinese",

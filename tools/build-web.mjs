@@ -608,6 +608,15 @@ try {
 
 $('engine').textContent = '引擎就绪 · 纯本地';
 renderEmpty();
+
+// ?demo=high / ?demo=clean：打开就自动载入示例。
+// 主要是给 tools/make-shot.mjs 用 —— headless 截图没法"先点一下再截"，
+// 靠这个参数让页面自己把示例填好。对普通访问者无副作用（不带参数就不触发）。
+try {
+  const d = new URLSearchParams(location.search).get('demo');
+  if (d === 'high'){ ta.value = DEMO_HIGH; run(); }
+  else if (d === 'clean'){ ta.value = DEMO_CLEAN; run(); }
+} catch(e){ /* 老浏览器不支持 URLSearchParams 就算了 */ }
 })();
 </script>
 </body>

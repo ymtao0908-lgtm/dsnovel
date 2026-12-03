@@ -3,7 +3,13 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20.11-brightgreen.svg)](https://nodejs.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](package.json)
-[![Tests](https://img.shields.io/badge/tests-93%20passing-brightgreen.svg)](#测试)
+[![Tests](https://img.shields.io/badge/tests-60%20passing-brightgreen.svg)](#测试)
+
+**[▶ 在线试试](https://ymtao0908-lgtm.github.io/dsnovel/)** —— 不用装任何东西，打开就能贴正文看分数。
+
+<img src="docs/screenshot.png" width="900" alt="dsnovel 界面：左边正文被标出 AI 味片段，右边是分数与诊断">
+
+<sub>上图为真实运行截图（同一段文字：85 分 / 重度，32 处命中）。</sub>
 
 本地打分，只把 AI 味最重的几段发给模型改写，其余原文逐字不动。
 
@@ -102,6 +108,7 @@ node --test test/detect.test.mjs test/patch.test.mjs test/roundtrip.test.mjs
 node test/mock-llm.selftest.mjs          # 本地 mock 模型自检，不联网不花钱
 node tools/calib.mjs                     # 全部样例分数表（校准证据）
 node tools/build-web.mjs                 # 重新生成单文件网页版
+node tools/make-shot.mjs                 # 重截 README 那张图（需本机有 Edge/Chrome）
 node --test test/web-parity.test.mjs     # 网页版与 CLI 分数一致性对拍
 ```
 
@@ -123,7 +130,7 @@ dsnovel/
 │     └─ patch.mjs         选段、构造 prompt、解析返回、倒序回填
 ├─ app/                    本地网页工作台（零依赖，功能完整）
 ├─ web/dsnovel-web.html    单文件网页演示（零安装，只做检测）
-├─ test/                   42 个用例 + mock LLM + 15 篇样例
+├─ test/                   60 个用例 + mock LLM + 15 篇样例
 └─ tools/                  校准与调试小工具
 ```
 

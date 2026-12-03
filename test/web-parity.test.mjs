@@ -52,11 +52,16 @@ function loadWebAnalyze() {
     __captured: null,
   };
 
-  // 把脚本尾巴改成把 analyze 挂到全局，便于取出。
-  const js = m[1].replace(
-    /renderEmpty\(\);\s*\}\)\(\);\s*$/,
-    'globalThis.__captured = analyze;\n})();\n'
-  );
+  // 把 analyze 挂到全局，便于取出。
+  // 这里踩过坑：早期版本靠替换「脚本尾巴的 renderEmpty();})();」来注入，
+  // 后来网页版尾部加了 ?demo= 处理，那条正则以 $ 锚定，匹配不上 → 替换静默失效，
+  // __captured 永远是 null，测试报「typeof 不是 function」。
+  // 现在改成在 IIFE 收尾的 })(); 之前插入，跟尾部内容解耦。
+  const src = m[1];
+  const TAIL = '})();';
+  const at = src.lastIndexOf(TAIL);
+  assert.ok(at !== -1, '脚本里找不到 IIFE 收尾 })();');
+  const js = src.slice(0, at) + 'globalThis.__captured = analyze;\n' + src.slice(at);
   vm.createContext(sandbox);
   vm.runInContext(js, sandbox, { timeout: 15000 });
   assert.equal(typeof sandbox.__captured, 'function', '沙箱里没拿到 analyze');
