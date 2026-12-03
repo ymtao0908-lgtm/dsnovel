@@ -338,6 +338,7 @@ const TERM_CN = {
   repeated_opener:'段落开头重复', negation_then:'「不是…而是…」句式', parallel_triple:'排比三连',
   golden_ending:'段尾拔高', direct_emotion:'情绪直说', stiff_dialogue:'对白太完整',
   translationese:'翻译腔', long_sentence:'超长句', dash_flood:'破折号刷屏', ellipsis_flood:'省略号刷屏',
+  consecutive_structure:'同一句式连发（那是…那是…／他做…他做…）',
 };
 const TERM_ORDER = Object.keys(TERM_CN).sort((a, b) => b.length - a.length);
 function cnTerm(text){
