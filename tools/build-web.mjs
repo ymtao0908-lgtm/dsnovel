@@ -339,6 +339,7 @@ const TERM_CN = {
   golden_ending:'段尾拔高', direct_emotion:'情绪直说', stiff_dialogue:'对白太完整',
   translationese:'翻译腔', long_sentence:'超长句', dash_flood:'破折号刷屏', ellipsis_flood:'省略号刷屏',
   consecutive_structure:'同一句式连发（那是…那是…／他做…他做…）',
+  extreme:'极端强化词（极度/刹那/铺天盖地/令人窒息）',
 };
 const TERM_ORDER = Object.keys(TERM_CN).sort((a, b) => b.length - a.length);
 function cnTerm(text){
