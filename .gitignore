@@ -32,3 +32,7 @@ desktop.ini
 *.tmp
 *.bak
 *.bak-*
+# 本地预览服务产生的日志，不属于源码
+nohup.out
+docs/nohup.out
+web/nohup.out
