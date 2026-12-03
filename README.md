@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20.11-brightgreen.svg)](https://nodejs.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](package.json)
-[![Tests](https://img.shields.io/badge/tests-60%20passing-brightgreen.svg)](#测试)
+[![Tests](https://img.shields.io/badge/tests-65%20passing-brightgreen.svg)](#测试)
 
 **[▶ 在线试试](https://ymtao0908-lgtm.github.io/dsnovel/)** —— 不用装任何东西，打开就能贴正文看分数。
 
@@ -130,7 +130,7 @@ dsnovel/
 │     └─ patch.mjs         选段、构造 prompt、解析返回、倒序回填
 ├─ app/                    本地网页工作台（零依赖，功能完整）
 ├─ web/dsnovel-web.html    单文件网页演示（零安装，只做检测）
-├─ test/                   60 个用例 + mock LLM + 15 篇样例
+├─ test/                   65 个用例 + mock LLM + 15 篇样例
 └─ tools/                  校准与调试小工具
 ```
 
