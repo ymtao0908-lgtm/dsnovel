@@ -1135,15 +1135,33 @@ function analyze(text, opts = {}) {
   const structureDensity = (structureWeight / wordCount) * 1000;
 
   // 句长变异系数：自然口语一般 > 0.55；AI 收敛在 0.25~0.45
+  //
+  // 但「变异系数」是统计量，样本太少时没有意义：只有 1 句话时 cv 恒为 0，
+  // 会被判成「极其均匀」并吃满 22 分。实测输入「他」一个字：
+  //   score=31（中度），spans=0 —— 零命中却判中度，用户会觉得这工具在瞎说。
+  // 所以给每一项都设样本量门槛：句子数、段落数不够就跳过该项，不扣分。
+  const MIN_SENTENCES = 8;   // 少于 8 句，句长分布无法判断
+  const MIN_PARAS = 4;       // 少于 4 段，段落长短分布无法判断
   const uniformity =
-    (st.sentenceCv < 0.52 ? (0.52 - st.sentenceCv) * 70 : 0) +
-    (st.paragraphCv < 0.6 ? (0.6 - st.paragraphCv) * 30 : 0) +
-    (st.uniformParagraphRatio > 0.5 ? (st.uniformParagraphRatio - 0.5) * 45 : 0);
+    (st.sentences >= MIN_SENTENCES && st.sentenceCv < 0.52
+      ? (0.52 - st.sentenceCv) * 70
+      : 0) +
+    (st.paragraphs >= MIN_PARAS && st.paragraphCv < 0.6
+      ? (0.6 - st.paragraphCv) * 30
+      : 0) +
+    (st.paragraphs >= MIN_PARAS && st.uniformParagraphRatio > 0.5
+      ? (st.uniformParagraphRatio - 0.5) * 45
+      : 0);
 
+  // 同理：字数太少时「最高频 10 个字占比」必然接近 100%（就那么几个字），
+  // 「每千字问号数」也会因为分母太小而爆表。都加门槛。
+  const MIN_WORDS_FOR_PUNCT = 200;
   const punctuation =
-    (st.quesPer1k > 8 ? (st.quesPer1k - 8) * 1.0 : 0) +
-    (st.exclPer1k > 8 ? (st.exclPer1k - 8) * 1.0 : 0) +
-    (st.top10CharShare > 0.46 ? (st.top10CharShare - 0.46) * 100 : 0);
+    (st.words >= MIN_WORDS_FOR_PUNCT && st.quesPer1k > 8 ? (st.quesPer1k - 8) * 1.0 : 0) +
+    (st.words >= MIN_WORDS_FOR_PUNCT && st.exclPer1k > 8 ? (st.exclPer1k - 8) * 1.0 : 0) +
+    (st.words >= MIN_WORDS_FOR_PUNCT && st.top10CharShare > 0.46
+      ? (st.top10CharShare - 0.46) * 100
+      : 0);
 
   const dialogue = st.dialogueRatio < 0.05 && st.words > 600 ? 16 : 0; // 长文完全没对话 → 说明文腔
   const stiffDialogueHits = structureSpans.filter((s) =>
