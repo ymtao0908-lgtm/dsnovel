@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20.11-brightgreen.svg)](https://nodejs.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](package.json)
-[![Tests](https://img.shields.io/badge/tests-79%20passing-brightgreen.svg)](#测试)
+[![Tests](https://img.shields.io/badge/tests-82%20passing-brightgreen.svg)](#测试)
 
 **[▶ 在线试试](https://ymtao0908-lgtm.github.io/dsnovel/)** —— 不用装任何东西，打开就能贴正文看分数。
 
@@ -20,6 +20,7 @@ git clone https://github.com/ymtao0908-lgtm/dsnovel.git && cd dsnovel
 node cli.mjs check  稿子.txt          # 只打分、不改，不花 token
 node cli.mjs deslop 稿子.txt --dry-run # 看会改哪几段、省多少 token
 node cli.mjs deslop 稿子.txt          # 真改，回填后原文其余部分不动
+node cli.mjs deslop 稿子.txt --rounds 3 # 最多迭代 3 轮（分数不再下降会自动提前停）
 ```
 
 **不想装任何东西？** 直接打开 [`web/dsnovel-web.html`](web/dsnovel-web.html) —— 单文件网页版，双击就能用，打分完全在你的浏览器里跑，文字不上传。
@@ -134,7 +135,7 @@ dsnovel/
 │     └─ patch.mjs         选段、构造 prompt、解析返回、倒序回填
 ├─ app/                    本地网页工作台（零依赖，功能完整）
 ├─ web/dsnovel-web.html    单文件网页演示（零安装，只做检测）
-├─ test/                   79 个用例 + mock LLM + 15 篇样例
+├─ test/                   82 个用例 + mock LLM + 15 篇样例
 └─ tools/                  校准与调试小工具
 ```
 

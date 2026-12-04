@@ -158,3 +158,103 @@ test('缺少 key 时给出可读的错误，而不是崩栈', async (t) => {
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test('--rounds 参数能被正确解析（值不会被当成文件名）', async (t) => {
+  if (!existsSync(SAMPLE)) return t.skip('缺少样例');
+
+  const work = mkdtempSync(path.join(os.tmpdir(), 'dsn-flag-'));
+  try {
+    const input = path.join(work, 'in.txt');
+    writeFileSync(input, readFileSync(SAMPLE, 'utf8'), 'utf8');
+
+    const mock = await startMockLLM({ port: 0 });
+    try {
+      // 这条测试防的是真实踩过的坑：新增参数忘了登记进 takesValue 白名单，
+      // `--rounds 3` 里的 "3" 会被当成输入文件，报 ENOENT open '.../3'。
+      const res = await runCli([
+        'deslop', input,
+        '--provider', 'openai',
+        '--base-url', `http://127.0.0.1:${mock.port}/v1`,
+        '--key', 'mock-key',
+        '--out', path.join(work, 'out'),
+        '--yes',
+        '--rounds', '2',
+        '--target', '1',
+      ], 90000);
+
+      assert.ok(
+        !/ENOENT.*open .*\\2|ENOENT.*open .*'2'/.test(res.out),
+        '--rounds 的值被当成了文件名：\n' + res.out.slice(0, 400)
+      );
+      assert.equal(res.code, 0, `退出码应为 0，实际 ${res.code}\n${res.out.slice(0, 800)}`);
+      assert.ok(/总分|第 \d 轮/.test(res.out), '输出里没有轮次/总分汇总');
+    } finally {
+      await mock.close();
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('--rounds 会真的多轮调用，且分数不再下降时提前停止', async (t) => {
+  if (!existsSync(SAMPLE)) return t.skip('缺少样例');
+
+  const work = mkdtempSync(path.join(os.tmpdir(), 'dsn-multi-'));
+  try {
+    const input = path.join(work, 'in.txt');
+    const outDir = path.join(work, 'out');
+    writeFileSync(input, readFileSync(SAMPLE, 'utf8'), 'utf8');
+
+    const mock = await startMockLLM({ port: 0 });
+    try {
+      const before = analyze(readFileSync(input, 'utf8')).score;
+
+      const res = await runCli([
+        'deslop', input,
+        '--provider', 'openai',
+        '--base-url', `http://127.0.0.1:${mock.port}/v1`,
+        '--key', 'mock-key',
+        '--out', outDir,
+        '--yes',
+        '--rounds', '5',
+        '--target', '1',          // 目标极低，让它尽量多跑
+      ], 120000);
+
+      assert.equal(res.code, 0, `退出码应为 0，实际 ${res.code}\n${res.out.slice(0, 800)}`);
+
+      // 关键：分数停止下降时必须提前停，而不是把 5 轮跑满白花钱。
+      // mock 改写能力有限，实测第 2 轮起分数不动 → 调用次数应 < 5。
+      assert.ok(
+        mock.stats.total >= 1 && mock.stats.total < 5,
+        `调用次数应 ≥1 且 <5（不下降就提前停），实际 ${mock.stats.total}`
+      );
+      if (mock.stats.total < 5) {
+        assert.ok(
+          /没有下降|停止迭代|达标/.test(res.out),
+          '提前停止时应当说明原因'
+        );
+      }
+
+      const fixed = path.join(outDir, 'in.fixed.txt');
+      assert.ok(existsSync(fixed), '多轮跑完应当有成稿');
+      const after = analyze(readFileSync(fixed, 'utf8')).score;
+      assert.ok(after <= before, `分数不该上升：${before} → ${after}`);
+    } finally {
+      await mock.close();
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('文件不存在时给可读错误、退出码 1，且不崩成 0xC0000409', async () => {
+  // 这条防的是另一个真实崩溃：main().catch 里用 process.exit(1)，
+  // 在 Windows 上若还有活动 socket 会撞 libuv 断言，退出码变成 3221226505，
+  // 用户看到的是「程序崩了」。改成 process.exitCode 后应为干净的 1。
+  const res = await runCli(['deslop', path.join(os.tmpdir(), 'definitely-not-here-xyz.txt'), '--yes'], 30000);
+
+  assert.equal(res.code, 1, `退出码应为 1，实际 ${res.code}（3221226505 表示撞了 libuv 断言）`);
+  assert.ok(/ENOENT|不存在|cannot find/i.test(res.out), '没有给出可读的文件不存在提示');
+  // 不该给最终用户打印整条 stack
+  assert.ok(!/\n\s+at .*\.mjs:\d+:\d+/.test(res.out), '不该打印完整异常栈');
+});

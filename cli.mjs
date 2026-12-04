@@ -37,6 +37,9 @@ function parseArgs(argv) {
   const takesValue = new Set([
     'out', 'provider', 'model', 'budget', 'max', 'note', 'base-url', 'key', 'temperature',
     'max-tokens', 'timeout', 'format', 'in', 'out-tokens', 'ratio', 'min-score', 'name',
+    // 新增：多轮迭代。漏登记会导致 `--rounds 3` 里的 3 被当成文件名，
+    // 报 `ENOENT ... open '...\3'`（实测踩过）。
+    'rounds', 'target',
   ]);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -82,6 +85,8 @@ const HELP = `dsnovel —— 中文小说「去 AI 味 / 扩写 / 钩子」本�
   --dry-run           只打印将要发送的内容与预估 token，不真的调用 API
   --json              报告以 JSON 输出
   --yes               不询问，直接调用 API
+  --rounds <n>        最多迭代几轮改写（默认 1；每轮基于上一轮成稿重算并重新选段）
+  --target <n>        分数降到 n 以下就停止迭代（默认 25）
 
 环境变量：DEEPSEEK_API_KEY / GEMINI_API_KEY / ANTHROPIC_API_KEY / OPENAI_API_KEY
           DSNOVEL_PROVIDER / DSNOVEL_MODEL / DSNOVEL_BASE_URL
@@ -304,59 +309,144 @@ async function cmdRewrite(mode, files, flags) {
       continue;
     }
 
-    // 正式调用
-    let out;
-    try {
-      out = await callLLM(messages, {
-        ...providerCfg,
-        json: false,
-        temperature: flags.temperature !== undefined ? Number(flags.temperature) : undefined,
-        maxTokens: flags['max-tokens'] !== undefined ? Number(flags['max-tokens']) : undefined,
-        timeoutMs: flags.timeout !== undefined ? Number(flags.timeout) : undefined,
-        usageMeter: meter,
-      });
-    } catch (err) {
-      const msg = err instanceof LLMError ? `${err.code}: ${err.message}` : err.message;
-      console.error(paint(c.red)(`  调用失败：${msg}`));
-      if (err.code === 'missing_api_key') {
-        console.error(paint(c.dim)(`  提示：设置环境变量 ${(PROVIDERS[resolved.name] || {}).envKeys?.join(' / ') || '对应 key'}，或用 --key 传入。`));
-      }
-      results.push({ file, error: msg });
-      continue;
-    }
-    meter.add(out.usage || {});
+    // ---- 迭代改写 ----
+    // 默认 rounds=1（行为与之前完全一致）；给 --rounds 就多跑几轮，
+    // 每轮基于上一轮成稿重新分析、重新选段 —— 模型一次常常改不干净，
+    // 手动反复跑同一份原文又会被同样的段落反复命中。
+    const rounds = Math.max(1, Number(flags.rounds) || 1);
+    const target = Number(flags.target) || 25;
+    let curText = text;
+    let curScore = before.score;
+    let totalApplied = 0;
+    let totalRejected = 0;
+    let lastParsed = { patches: [], error: null };
+    let lastOut = '';
+    let lastApplied = { applied: [], rejected: [], text: '' };
+    let lastCompact = compact;
+    let roundLog = [];
 
-    const parsed = parsePatches(out.content);
-    let patches = parsed.patches;
-    let unmatched = [];
-    if (compact || patches.some((p) => !Number.isFinite(p.i))) {
-      // compact 模式模型回的是「改写后的段落文本」数组，按相似度对回原段落
-      const texts = patches.map((p) => p.t);
-      const m = matchPatches(selected, texts);
-      patches = m.patches;
-      unmatched = m.unmatched;
+    for (let round = 1; round <= rounds; round += 1) {
+      const curScoreAtRoundStart = analyze(curText).score;
+      let roundText = curText;
+      let roundUnits = units;
+      let roundSelected = selected;
+      let roundBuilt = built;
+      let roundCompact = compact;
+
+      if (round > 1) {
+        // 后续轮：基于上一轮成稿重新分析、重新选段、重新组 prompt
+        const re = analyze(curText);
+        if (re.score < target) break;               // 已经达标，不用再花一次钱
+        roundUnits = buildUnits(curText, { spans: re.spans });
+        roundSelected = selectUnits(roundUnits, flags);
+        if (!roundSelected.length) break;           // 没有可改的段落了
+        roundBuilt = buildMessages(curText, roundUnits, { ...modeOpts, selected: roundSelected, compact: false });
+        if (!flags['no-compact']) {
+          const alt2 = buildMessages(curText, roundUnits, { ...modeOpts, selected: roundSelected, compact: true });
+          const sz = (m) => m.messages.reduce((a, x) => a + x.content.length, 0);
+          if (flags.compact || sz(alt2) < sz(roundBuilt)) {
+            roundBuilt = alt2;
+            roundCompact = true;
+          }
+        }
+        roundText = curText;
+        console.log(
+          paint(c.dim)(`  [第 ${round} 轮] 当前 ${re.score} 分，选中 ${roundSelected.length} 段继续改`),
+        );
+      }
+
+      let out;
+      try {
+        out = await callLLM(roundBuilt.messages, {
+          ...providerCfg,
+          json: false,
+          temperature: flags.temperature !== undefined ? Number(flags.temperature) : undefined,
+          maxTokens: flags['max-tokens'] !== undefined ? Number(flags['max-tokens']) : undefined,
+          timeoutMs: flags.timeout !== undefined ? Number(flags.timeout) : undefined,
+          usageMeter: meter,
+        });
+      } catch (err) {
+        const msg = err instanceof LLMError ? `${err.code}: ${err.message}` : err.message;
+        console.error(paint(c.red)(`  调用失败：${msg}`));
+        if (err.code === 'missing_api_key') {
+          console.error(paint(c.dim)(`  提示：设置环境变量 ${(PROVIDERS[resolved.name] || {}).envKeys?.join(' / ') || '对应 key'}，或用 --key 传入。`));
+        }
+        results.push({ file, error: msg });
+        lastOut = null;
+        break;
+      }
+      meter.add(out.usage || {});
+
+      const parsed = parsePatches(out.content);
+      let patches = parsed.patches;
+      let unmatched = [];
+      if (roundCompact || patches.some((p) => !Number.isFinite(p.i))) {
+        // compact 模式模型回的是「改写后的段落文本」数组，按相似度对回原段落
+        const texts = patches.map((p) => p.t);
+        const m = matchPatches(roundSelected, texts);
+        patches = m.patches;
+        unmatched = m.unmatched;
+      }
+      const applied = applyPatches(roundText, roundSelected, patches, {
+        minRatio: mode === 'expand' ? 1.2 : 0.5,
+        maxRatio: mode === 'expand' ? 3.5 : 2.0,
+      });
+
+      curText = applied.text;
+      const re = analyze(curText);
+      const line =
+        `  [第 ${round} 轮] 模式 ${roundCompact ? '整篇混排' : '单元编号'}｜` +
+        `采纳 ${paint(c.green)(applied.applied.length)} 段，拒绝 ${paint(c.yellow)(applied.rejected.length)} 段` +
+        (unmatched.length ? paint(c.yellow)(`，未对上 ${unmatched.length} 段`) : '') +
+        (parsed.error ? paint(c.yellow)(`（解析告警：${parsed.error}）`) : '') +
+        ` → ${re.score} 分`;
+      console.log(rounds > 1 ? line : line.replace(`  [第 ${round} 轮] `, '  '));
+      roundLog.push({ round: round, score: re.score, applied: applied.applied.length, rejected: applied.rejected.length });
+
+      totalApplied += applied.applied.length;
+      totalRejected += applied.rejected.length;
+      lastParsed = parsed;
+      lastOut = out;
+      lastApplied = applied;
+      lastCompact = roundCompact;
+      curScore = re.score;
+
+      if (lastOut === null) break;
+      if (re.score < target) break;                  // 达标
+      if (!applied.applied.length) break;            // 一轮下来一段都没落地，再跑也没意义
+      // 分数没再下降 → 再跑也是白花钱。
+      // 实测：mock 第 2、3 轮都「采纳 12 段」但分数停在 76，因为改动幅度太小、
+      // 密度没变。这种时候应当停，而不是把 --rounds 跑满。
+      if (round > 1 && re.score >= curScoreAtRoundStart) {
+        console.log(paint(c.yellow)(`  第 ${round} 轮分数没有下降，停止迭代（继续跑只是白花钱）。`));
+        break;
+      }
+      if (round === rounds) break;
     }
-    const applied = applyPatches(text, selected, patches, {
-      minRatio: mode === 'expand' ? 1.2 : 0.5,
-      maxRatio: mode === 'expand' ? 3.5 : 2.0,
-    });
+
+    if (!lastOut) continue;                          // 调用失败，已记录
 
     const outFile = resolveOutPath(flags.out, file, mode);
-    writeText(outFile, applied.text);
-    const after = analyze(applied.text);
+    writeText(outFile, curText);
+    const after = { ...analyze(curText) };
 
     console.log(
-      `  模式 ${compact ? '整篇混排' : '单元编号'}｜采纳 ${paint(c.green)(applied.applied.length)} 段，拒绝 ${paint(c.yellow)(applied.rejected.length)} 段` +
-        (unmatched.length ? paint(c.yellow)(`，未对上 ${unmatched.length} 段`) : '') +
-        (parsed.error ? paint(c.yellow)(`（解析告警：${parsed.error}）`) : ''),
+      `  总分：${before.score} → ${paint(c.bold)(after.score)}` +
+        (rounds > 1 ? paint(c.dim)(`（${rounds} 轮内）`) : '') +
+        `｜字数 ${fmtNum(before.stats.words)} → ${fmtNum(after.stats.words)}`,
     );
-    console.log(
-      `  改写后 AI 味 score=${after.score}（${before.score} → ${after.score}）｜字数 ${fmtNum(before.stats.words)} → ${fmtNum(after.stats.words)}`,
-    );
+    if (after.score < target) {
+      console.log(paint(c.green)(`  已达到目标（<${target}）。`));
+    } else if (rounds > 1) {
+      console.log(paint(c.yellow)(`  未达标（目标 <${target}），可加 --rounds 再跑几轮。`));
+    }
     console.log(`  成稿：${outFile}`);
 
     const reportFile = outFile.replace(/\.[^.]+$/, '') + '.report.md';
-    writeText(reportFile, renderReport({ file, mode, before, after, applied, parsed, sv, out, compact, unmatched }));
+    writeText(
+      reportFile,
+      renderReport({ file, mode, before, after, applied: lastApplied, parsed: lastParsed, sv, out: lastOut, compact: lastCompact, unmatched: [], rounds: roundLog }),
+    );
 
     results.push({
       file,
@@ -366,11 +456,12 @@ async function cmdRewrite(mode, files, flags) {
       scoreAfter: after.score,
       units: units.length,
       selected: selected.length,
-      applied: applied.applied.length,
-      rejected: applied.rejected.length,
+      applied: totalApplied,
+      rejected: totalRejected,
       wordsBefore: before.stats.words,
       wordsAfter: after.stats.words,
-      usage: out.usage,
+      usage: lastOut.usage,
+      rounds: roundLog,
     });
   }
 
@@ -574,6 +665,17 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(paint(c.red)(`dsnovel 执行失败：${err && err.stack ? err.stack : err}`));
-  process.exit(1);
+  // 只打消息，不打整条 stack（对最终用户没用，还会让人以为程序崩了）。
+  // 要完整栈就设 DSNOVEL_DEBUG=1。
+  if (process.env.DSNOVEL_DEBUG) {
+    console.error(paint(c.red)(`dsnovel 执行失败：${err && err.stack ? err.stack : err}`));
+  } else {
+    console.error(paint(c.red)(`dsnovel 执行失败：${err && err.message ? err.message : err}`));
+  }
+  // 关键：不要用 process.exit(1)。
+  // 实测在 Windows 上，若还有未关闭的活动句柄（比如 fetch 的 keep-alive socket），
+  // process.exit 会撞 libuv 断言 `!(handle->flags & UV_HANDLE_CLOSING)`
+  // → 退出码变成 3221226505 (0xC0000409)，用户看到的是「程序崩了」而不是「参数错了」。
+  // 改成设置 exitCode 并让事件循环自然结束。
+  process.exitCode = 1;
 });
