@@ -1123,6 +1123,37 @@ async function main() {
 
 function startServer(port = PORT) {
   const server = http.createServer((req, res) => {
+    // ---- DNS rebinding 防护 ----
+    // 实测问题：不校验 Host 头时，`curl -H "Host: evil.example.com" http://127.0.0.1:8788/api/status`
+    // 也返回 200。这意味着一个恶意网页可以把域名解析到 127.0.0.1，
+    // 然后从浏览器里读走用户正在写的稿子（/api/draft）或配置。
+    // 只接受本机名字，其它一律 403。
+    const host = String(req.headers.host || '').toLowerCase();
+    const hostname = host.replace(/:\d+$/, '');
+    const ALLOWED_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+    if (hostname && !ALLOWED_HOSTS.has(hostname)) {
+      res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, message: '只接受本机访问（Host: ' + hostname + ' 被拒绝）' }));
+      return;
+    }
+
+    // ---- 跨站请求防护 ----
+    // 即便 Host 对，也要看 Origin：浏览器发跨站请求时会带 Origin 头。
+    // 只允许同源（本机）或没有 Origin（curl / 直接打开文件）。
+    const origin = req.headers.origin;
+    if (origin) {
+      let ok = false;
+      try {
+        const u = new URL(origin);
+        ok = ALLOWED_HOSTS.has(u.hostname) || ALLOWED_HOSTS.has('[' + u.hostname + ']');
+      } catch { ok = false; }
+      if (!ok) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, message: '拒绝跨站请求（Origin: ' + origin + '）' }));
+        return;
+      }
+    }
+
     route(req, res).catch((err) => {
       send(res, 500, { ok: false, message: String(err && err.message ? err.message : err) });
     });

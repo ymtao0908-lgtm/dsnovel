@@ -27,7 +27,9 @@
     "calib": "node tools/calib.mjs",
     "app": "node app/server.mjs",
     "build:web": "node tools/build-web.mjs",
-    "shot": "node tools/make-shot.mjs"
+    "shot": "node tools/make-shot.mjs",
+    "test:all": "node tools/test-all.mjs",
+    "test:app": "node --test app/test/*.test.mjs"
   },
   "keywords": [
     "chinese",

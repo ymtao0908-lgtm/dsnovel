@@ -58,6 +58,8 @@
   .track{height:7px;border-radius:99px;margin-top:12px;
     background:linear-gradient(90deg,var(--ok),var(--acc),var(--warn),var(--bad));position:relative;opacity:.32}
   .track i{position:absolute;top:-3px;width:3px;height:13px;background:var(--fg);border-radius:2px}
+  .ticks{display:flex;justify-content:space-between;font-size:10.5px;color:var(--fg3);margin-top:3px;
+    font-family:var(--mono)}
   .hint{color:var(--fg3);font-size:12px}
   .warnhint{color:var(--warn);font-weight:600}
   .breaks{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin-top:12px;font-size:12px;color:var(--fg2)}
@@ -104,7 +106,11 @@
   .lg-low{background:rgba(88,166,255,.2);box-shadow:inset 0 -2px 0 rgba(88,166,255,.8)}
   @media (max-width:860px){
     main{flex-direction:column}
-    aside{width:auto;flex:0 0 auto;border-top:1px solid var(--line)}
+    /* 手机上打字时看不到分数是最大的体验问题：正文区很高，分数面板在下面，
+       输入完要往下滚好几屏。把 aside 提到前面（order:-1），输入框仍在下方，
+       用户一进来先看到空态分数，打完字分数就在同一屏上方更新。 */
+    aside{width:auto;flex:0 0 auto;order:-1;border-bottom:1px solid var(--line);border-top:0}
+    #left{order:0}
     #left{border-right:0}
     #editor{min-height:200px}
     header{gap:8px;padding:10px 12px}
@@ -169,11 +175,12 @@
   <aside>
     <div id="score">
       <div class="big">
-        <span class="n" id="sNum">–</span>
+        <span class="n" id="sNum" aria-live="polite" aria-label="AI 味分数">–</span>
         <span class="lv" id="sLv" style="display:none">–</span>
       </div>
       <div class="hint" style="margin-top:6px">AI 味分数：<b>0~100，越高越像 AI 写的</b>（0=干净，70+ 重度）</div>
-      <div class="track"><i id="sMark" style="left:0"></i></div>
+      <div class="track" role="img" aria-label="分数条：左端干净，右端 AI 味重"><i id="sMark" style="left:0"></i></div>
+      <div class="ticks"><span>0 干净</span><span>20</span><span>45</span><span>70 重度</span><span>100</span></div>
       <div class="breaks" id="sBreaks"></div>
     </div>
     <div class="panel">
@@ -1923,6 +1930,15 @@ function showBigTextHint(n){
 }
 
 ta.addEventListener('input', schedule);
+
+// 键盘快捷键：Ctrl/Cmd+Enter 手动检测，Ctrl/Cmd+D 生成提示词。
+// 长文用户（>10 万字已暂停自动检测）几乎全靠快捷键。
+document.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (!mod) return;
+  if (e.key === 'Enter') { e.preventDefault(); run(); }
+  else if (e.key.toLowerCase() === 'd') { e.preventDefault(); $('btnPrompt').click(); }
+});
 ta.addEventListener('scroll', () => { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; });
 
 $('btnPrompt').addEventListener('click', () => {
