@@ -180,7 +180,17 @@ function cmdCheck(files, flags) {
   }
   for (const r of rows) {
     console.log(`\n${paint(c.bold)(r.file)}  score=${r.score} ${levelTag(r.level)}`);
-    if (r.suggestions.length) {
+    // 干净档（<20 分）不给「优先删改」这类指令性建议。
+    // 实测问题：一篇 5 分的自然口语，却输出「优先删改」「结构问题：long_sentence」，
+    // 新手会以为要动刀 —— 这恰恰是这个工具想避免的误伤。
+    const clean = r.score < 20;
+    if (clean) {
+      console.log(paint(c.green)('  这篇已经很干净了，不需要改。'));
+      if (r.suggestions.length) {
+        console.log(paint(c.dim)('  仅当你还想再打磨时的可选方向：'));
+        for (const s of r.suggestions) console.log('    · ' + s.replace('优先删改', '可留意'));
+      }
+    } else if (r.suggestions.length) {
       console.log(paint(c.dim)('诊断建议：'));
       for (const s of r.suggestions) console.log('  - ' + s);
     }
@@ -188,8 +198,11 @@ function cmdCheck(files, flags) {
     if (top.length) {
       console.log(paint(c.dim)('最该改的片段：'));
       for (const s of top) {
-        const reasons = [...new Set(s.reasons.map((x) => x.rule))].join(',');
-        console.log(`  · [${reasons}] ${JSON.stringify(s.text.slice(0, 30))}`);
+        const reasons = [...new Set(s.reasons.map((x) => cnRule(x.rule)))].join('、');
+        // 带上片段长度：整句 139 字和单个词 2 字并列时，读者得能一眼分开量级
+        const len = countWords(s.text);
+        const shown = s.text.length > 30 ? s.text.slice(0, 30) + '…' : s.text;
+        console.log(`  · [${reasons}]${paint(c.dim)(` (${len} 字)`)} ${JSON.stringify(shown)}`);
       }
     }
   }
@@ -364,6 +377,39 @@ async function cmdRewrite(mode, files, flags) {
   console.log(paint(c.bold)('\n=== 本次账单 ==='));
   console.log('  ' + meter.format());
   if (flags.json) console.log('\n' + JSON.stringify({ results, usage: meter.toJSON() }, null, 2));
+}
+
+/**
+ * 把内部规则名翻成中文，给终端输出用。
+ *
+ * 实测问题：新手看到 `[lexicon:adverbs] 最该改的片段` 完全不知道那是什么。
+ * 只影响显示，不影响引擎返回的字符串（机器可读的地方保持原样）。
+ */
+const RULE_CN = {
+  'lexicon:adverbs': '副词堆砌（缓缓/微微/轻轻）',
+  'lexicon:body': '身体部位描写（眸子/眼底/嘴角勾起）',
+  'lexicon:abstract': '抽象装腔词（仿佛/宛如/某种）',
+  'lexicon:connective': '连接词（然而/于是/与此同时）',
+  'lexicon:weather': '天气环境套话（夜色渐浓/晚风轻拂）',
+  'lexicon:emotion': '情绪直给（心中涌起一阵…）',
+  'lexicon:cliché': '陈词滥调',
+  'lexicon:modern': '现代词误入（能量/维度/情绪价值）',
+  'lexicon:extreme': '极端强化词（极度/刹那/铺天盖地）',
+  repeated_opener: '段落开头重复',
+  consecutive_structure: '同一句式连发（那是…那是…）',
+  negation_then: '「不是…而是…」句式',
+  parallel_triple: '排比三连',
+  golden_ending: '段尾拔高',
+  direct_emotion: '情绪直说',
+  stiff_dialogue: '对白太完整',
+  translationese: '翻译腔',
+  long_sentence: '超长句',
+  dash_flood: '破折号刷屏',
+  ellipsis_flood: '省略号刷屏',
+  word_repeat: '同一个词反复用',
+};
+function cnRule(rule) {
+  return RULE_CN[rule] || rule;
 }
 
 function resolveOutPath(outFlag, file, mode) {

@@ -605,6 +605,37 @@ const SEVERITY = {
   high: 1.0,
 };
 
+/** 规则名的中文名（同上：只影响文案，span.reasons[].rule 仍是英文原名）。 */
+const RULE_CN = {
+  long_sentence: '超长句',
+  repeated_opener: '段落开头重复',
+  consecutive_structure: '同一句式连发（那是…那是…）',
+  negation_then: '「不是…而是…」句式',
+  parallel_triple: '排比三连',
+  golden_ending: '段尾拔高',
+  direct_emotion: '情绪直说',
+  stiff_dialogue: '对白太完整',
+  translationese: '翻译腔',
+  dash_flood: '破折号刷屏',
+  ellipsis_flood: '省略号刷屏',
+  word_repeat: '同一个词反复用',
+};
+
+/** 词库类名的中文名（只用于面向人的文案，不改变任何判定逻辑）。 */
+const CATEGORY_CN = {
+  abstract: '抽象装腔（仿佛/宛如/某种）',
+  adverbs: '副词堆砌（缓缓/微微/轻轻）',
+  body: '身体部位（眸子/眼底/嘴角勾起）',
+  weather: '天气环境套话（夜色渐浓/晚风轻拂）',
+  emotion: '情绪直给',
+  connective: '连接词（然而/于是/与此同时）',
+  'cliché': '陈词滥调',
+  cliche: '陈词滥调',
+  modern: '现代词误入（能量/维度/情绪价值）',
+  extreme: '极端强化词（极度/刹那/铺天盖地）',
+  unknown: '未分类',
+};
+
 /**
  * 降权表：这些词在正常中文里也到处都是，命中不算「AI 味」，只当弱信号。
  * 与 lexicon.data.mjs 的 cliché/connective 类配合使用；
@@ -1216,7 +1247,14 @@ function analyze(text, opts = {}) {
   }
   const topCats = Object.entries(catCount).sort((a, b) => b[1] - a[1]).slice(0, 3);
   for (const [cat, n] of topCats) {
-    suggestions.push(`「${cat}」类词命中 ${n} 次，优先删改（每千字此类词应 ≤ 2 次）`);
+    // 类名翻成中文再给人看。实测问题：CLI 输出「「modern」类词命中 1 次，优先删改」，
+    // 新手不知道 modern 是什么。只在这里（面向人的文案）翻译，
+    // span.reasons[].rule 仍保留英文原名，程序判断不受影响。
+    // 措辞跟着分数档走：干净档说「优先删改」会让人以为必须动刀，
+    // 而那恰恰是这工具要避免的误伤（实测一篇 5 分好文被这么提示过）。
+    suggestions.push(
+      `「${CATEGORY_CN[cat] || cat}」类词命中 ${n} 次，${score < 20 ? '可留意' : '优先删改'}（每千字此类词应 ≤ 2 次）`,
+    );
   }
   if (st.sentenceCv < 0.45) {
     suggestions.push(
@@ -1237,7 +1275,9 @@ function analyze(text, opts = {}) {
     );
   }
   const structRules = [...new Set(structureSpans.flatMap((s) => s.reasons.map((r) => r.rule)))];
-  if (structRules.length) suggestions.push('结构问题：' + structRules.join('、'));
+  if (structRules.length) {
+    suggestions.push('结构问题：' + structRules.map((r) => RULE_CN[r] || r).join('、'));
+  }
 
   return {
     score,
