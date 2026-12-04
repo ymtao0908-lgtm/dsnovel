@@ -59,6 +59,7 @@
     background:linear-gradient(90deg,var(--ok),var(--acc),var(--warn),var(--bad));position:relative;opacity:.32}
   .track i{position:absolute;top:-3px;width:3px;height:13px;background:var(--fg);border-radius:2px}
   .hint{color:var(--fg3);font-size:12px}
+  .warnhint{color:var(--warn);font-weight:600}
   .breaks{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin-top:12px;font-size:12px;color:var(--fg2)}
   .breaks div{display:flex;justify-content:space-between}
   .breaks b{font-family:var(--mono);color:var(--fg);font-weight:600}
@@ -138,6 +139,7 @@
   <button class="primary" id="btnPrompt" title="生成一段可直接粘进任意 AI 对话框的改写指令，不需要填 key">复制改写提示词</button>
   <button id="btnUndoBackfill" style="display:none" title="把正文还原到回填之前">↶ 撤销回填</button>
   <button id="btnTheme">🌙 夜间</button>
+  <button id="btnCheck" title="手动检测一次（长文时自动检测会暂停）">检测</button>
   <button id="btnClear" title="清空正文">清空</button>
 </header>
 
@@ -1847,10 +1849,39 @@ function run(){
 }
 
 let timer = null;
+/**
+ * 实时检测的调度。
+ *
+ * 分级策略（按字数）：
+ *   ≤ 2 万字   220ms 防抖，实时算 —— 这是绝大多数单章/几章的规模
+ *   ≤ 10 万字  800ms 防抖，仍然自动算，但只在停手后算
+ *   > 10 万字  不自动算，等用户点「开始检测」——否则每次输入都要 400ms+，
+ *              打字会明显卡顿（实测 51 万字一次 analyze 约 400ms，
+ *              网页版还要额外渲染 8000+ 个高亮 span）
+ *
+ * 这是实测补的：原版只有一个 220ms 防抖，长文下输入会持续积压。
+ */
+const BIG_TEXT = 100000;   // 超过这个字数就不自动算
+const MID_TEXT = 20000;
+
 function schedule(){
   clearTimeout(timer);
-  timer = setTimeout(run, 220);
+  const n = ta.value.length;
+  if (n > BIG_TEXT){
+    showBigTextHint(n);
+    return;                       // 不自动算，等用户手动点
+  }
+  timer = setTimeout(run, n > MID_TEXT ? 800 : 220);
 }
+
+function showBigTextHint(n){
+  const el = $('barHint');
+  if (!el) return;
+  el.style.display = '';
+  el.textContent = '正文 ' + (n / 10000).toFixed(1) + ' 万字，已暂停实时检测（太长会卡）。点「检测」手动算一次。';
+  el.classList.add('warnhint');
+}
+
 ta.addEventListener('input', schedule);
 ta.addEventListener('scroll', () => { hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; });
 
@@ -1978,6 +2009,8 @@ $('btnUndoBackfill').addEventListener('click', () => {
 });
 
 $('btnClosePrompt').addEventListener('click', () => $('dlgPrompt').close());
+
+$('btnCheck').addEventListener('click', () => { run(); });
 
 $('btnClear').addEventListener('click', () => { ta.value = ''; run(); ta.focus(); });
 $('btnDemoHigh').addEventListener('click', () => { ta.value = DEMO_HIGH; run(); });
