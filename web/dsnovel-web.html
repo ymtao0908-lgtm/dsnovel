@@ -626,6 +626,7 @@ const RULE_CN = {
   dash_flood: '破折号刷屏',
   ellipsis_flood: '省略号刷屏',
   word_repeat: '同一个词反复用',
+  metaphor_run: '比喻连用（像…似…宛如…）',
 };
 
 /** 词库类名的中文名（只用于面向人的文案，不改变任何判定逻辑）。 */
@@ -805,6 +806,68 @@ function ruleConsecutiveStructure(text) {
   }
   flush();
   return spans;
+}
+
+/**
+ * 规则：比喻连用（像 / 似 / 宛如 / 犹如 / 仿佛…）成串出现。
+ *
+ * 参考同类项目的量化口径：「比喻密度 ≤ 3 次/千字，且不连用；
+ * 连续 2–3 句都带比喻（『他像猎豹。眼神似利刃。声音宛如寒风。』）= 比喻污染」。
+ *
+ * 只判**连用**，不判总量：单个比喻本身是好东西，成串才是机器味。
+ * 判法：相邻两句都含比喻标记词 → 第二句起标 low；连续三句以上升到 mid。
+ */
+function ruleMetaphorRun(text) {
+  const spans = [];
+  const all = sentences(text);
+  if (all.length < 2) return spans;
+
+  const MARK = isMetaphor(all.map((s) => s.text));
+  let run = 0;
+  for (let i = 0; i < all.length; i += 1) {
+    if (!MARK[i]) { run = 0; continue; }
+    run += 1;
+    // 阈值定在 3 句，不是 2 句。
+    // 实测：一篇正常小说里有「上线前夜是最像战场的一夜。曲线像一条随时会翻脸的河。」
+    // 连续两句都带比喻 —— 那是作者有文采，不是 AI 味。
+    // 参考口径说的「连续 2–3 句」里，只有连续 3 句才算真正的堆叠。
+    if (run < 3) continue;
+    const s = all[i];
+    spans.push({
+      start: s.start,
+      end: s.end,
+      text: s.text,
+      severity: run >= 4 ? SEVERITY.high : SEVERITY.mid,
+      reasons: [{ rule: 'metaphor_run', weight: run >= 4 ? 0.85 : 0.7, word: '比喻连用' }],
+    });
+  }
+  return spans;
+}
+
+/**
+ * 判断每句是不是比喻句。
+ *
+ * 分成两步，比拼一个巨型正则清楚得多（上一版把逻辑塞进一条正则，结果
+ * 收紧后连真比喻都排掉了）：
+ *   ① 先看有没有比喻标记词；
+ *   ② 再排除「揣测/否定」语境 —— 「好像有人来过」「他似乎明白了」这类是猜测不是比喻。
+ *
+ * 不收录「仿佛」「似乎」这两个词：它们在 AI 味文本里高频，但正常中文里
+ * 也常用于揣测，判进比喻会大面积误伤。它们已经由词库层单独计分。
+ */
+function isMetaphor(texts) {
+  const HAS = /(?:像|似|宛如|犹如|恍若|如同|好比)/;
+  // 揣测/否定/程度：出现这些就把该句从比喻里剔除
+  const NOT_METAPHOR = /好像|似乎|相似的|类似的|不像|倒像|差不像|好似的/;
+  return texts.map((raw) => {
+    const t = raw.replace(/^[“「"'\s]+/, '');
+    if (!HAS.test(t)) return false;
+    // 「好像」整体出现 → 视为揣测，不算比喻；但要先把它剥掉再判断有没有别的比喻词
+    const cleaned = t.replace(/好像/g, '');
+    if (!HAS.test(cleaned)) return false;
+    if (NOT_METAPHOR.test(cleaned)) return false;
+    return true;
+  });
 }
 
 /** 规则：否定转折句式「不是……而是……」泛滥。 */
@@ -1155,6 +1218,7 @@ function analyze(text, opts = {}) {
     ...ruleGoldenEnding(src),
     ...ruleDirectEmotion(src),
     ...ruleStiffDialogue(src),
+    ...ruleMetaphorRun(src),
     ...ruleTranslationese(src),
   ];
 
