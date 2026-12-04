@@ -638,6 +638,7 @@ const RULE_CN = {
   ellipsis_flood: '省略号刷屏',
   word_repeat: '同一个词反复用',
   metaphor_run: '比喻连用（像…似…宛如…）',
+  reading_friction: '连续长段（读着累，中间没对话透气）',
 };
 
 /** 词库类名的中文名（只用于面向人的文案，不改变任何判定逻辑）。 */
@@ -879,6 +880,42 @@ function isMetaphor(texts) {
     if (NOT_METAPHOR.test(cleaned)) return false;
     return true;
   });
+}
+
+/**
+ * 规则：阅读摩擦（连续重负载段落）。
+ *
+ * 参考口径：「连续出现长段、纯环境、回忆插叙、解释设定，叠在一起没有对话/动作透气
+ * = 手机阅读劝退」。健康写法是长短段交错，每隔几段有对话/动作换气。
+ *
+ * 判法（保守）：只看**连续 3 段以上**、每段都 ≥120 字、且整段没有对话引号的段落。
+ * 只标第 3 段往后 —— 前两段是铺垫，第三段还这么长才算「没有呼吸」。
+ */
+function ruleReadingFriction(text) {
+  const spans = [];
+  const paras = paragraphs(text);
+  // 门槛是 3 段：判据本身就是「连续 3 段重负载」，只有 3 段时第 3 段就该报。
+  // 之前写成 < 4 直接返回，等于把「刚好踩线」的全部放过了（实测 3 段连续长段返回 0）。
+  if (paras.length < 3) return spans;
+
+  const HEAVY_MIN = 120;                        // 少于这个字数不算「重负载」
+  const hasQuote = (t) => /[“「"]/.test(t);
+  const isHeavy = (p) => countWords(p.text) >= HEAVY_MIN && !hasQuote(p.text);
+
+  let run = 0;
+  for (const p of paras) {
+    if (!isHeavy(p)) { run = 0; continue; }
+    run += 1;
+    if (run < 3) continue;
+    spans.push({
+      start: p.start,
+      end: p.end,
+      text: p.text,
+      severity: run >= 4 ? SEVERITY.mid : SEVERITY.low,
+      reasons: [{ rule: 'reading_friction', weight: run >= 4 ? 0.6 : 0.4, word: '连续长段' }],
+    });
+  }
+  return spans;
 }
 
 /** 规则：否定转折句式「不是……而是……」泛滥。 */
@@ -1230,6 +1267,7 @@ function analyze(text, opts = {}) {
     ...ruleDirectEmotion(src),
     ...ruleStiffDialogue(src),
     ...ruleMetaphorRun(src),
+    ...ruleReadingFriction(src),
     ...ruleTranslationese(src),
   ];
 
