@@ -371,10 +371,27 @@ function resolveOutPath(outFlag, file, mode) {
   const base = path.basename(file, path.extname(file));
   const defaultName = `${base}.${mode === 'deslop' ? 'fixed' : mode}.txt`;
   if (!outFlag) return path.join(dir, defaultName);
+
   const st = fs.existsSync(outFlag) ? fs.statSync(outFlag) : null;
+  // 已存在的目录：把成稿按默认名放进去
   if (st && st.isDirectory()) return path.join(outFlag, defaultName);
-  // 没有扩展名（或结尾是斜杠）时当成目录/前缀，避免把成稿写到一个无后缀的名字上找不到
-  if (!path.extname(outFlag)) return path.join(dir, `${path.basename(outFlag)}.txt`);
+
+  // 结尾带斜杠 = 明确指定目录（即使用户还没建）：自动建出来再放进去。
+  // 这条是实测补的：原来 `--out some/new/dir` 会被当成文件名，
+  // 结果成稿写到了「new/dir.txt」，用户以为输出目录里有文件，找不到。
+  if (/[\\/]$/.test(outFlag)) {
+    fs.mkdirSync(outFlag, { recursive: true });
+    return path.join(outFlag, defaultName);
+  }
+
+  // 没有扩展名：当成目录。批量处理多个文件时这是最常用的写法，
+  // 而「输出到一个没有后缀的文件」几乎没人会这么用。
+  if (!path.extname(outFlag)) {
+    fs.mkdirSync(outFlag, { recursive: true });
+    return path.join(outFlag, defaultName);
+  }
+
+  // 有扩展名 = 明确的输出文件
   return outFlag;
 }
 
