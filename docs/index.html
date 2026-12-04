@@ -58,8 +58,11 @@
   .track{height:7px;border-radius:99px;margin-top:12px;
     background:linear-gradient(90deg,var(--ok),var(--acc),var(--warn),var(--bad));position:relative;opacity:.32}
   .track i{position:absolute;top:-3px;width:3px;height:13px;background:var(--fg);border-radius:2px}
-  .ticks{display:flex;justify-content:space-between;font-size:10.5px;color:var(--fg3);margin-top:3px;
-    font-family:var(--mono)}
+  /* 用 flex + wrap：窄屏时 5 个刻度放不下会溢出到屏幕外（实测 390px 视口下 "100" 被切掉）。
+     min-width:0 + 允许换行是必需的。 */
+  .ticks{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 6px;font-size:10.5px;
+    color:var(--fg3);margin-top:3px;font-family:var(--mono);min-width:0}
+  .ticks span{white-space:nowrap}
   .hint{color:var(--fg3);font-size:12px}
   .warnhint{color:var(--warn);font-weight:600}
   .breaks{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin-top:12px;font-size:12px;color:var(--fg2)}
@@ -77,7 +80,9 @@
   .unit{display:flex;gap:8px;padding:6px 8px;border-radius:6px;font-size:12px;color:var(--fg2)}
   .unit:hover{background:var(--bg3)}
   .unit .sc{font-family:var(--mono);font-weight:700;color:var(--warn);min-width:26px}
-  .unit .l2{display:block;color:var(--fg3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+  .unit{min-width:0}
+  .unit .l2{display:block;color:var(--fg3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    flex:1 1 auto;min-width:0;max-width:100%}
   #ta-note{padding:6px 12px;border-top:1px solid var(--line);background:var(--bg2);
     color:var(--fg3);font-size:12px;display:flex;gap:14px;flex-wrap:wrap}
   footer{padding:14px 18px;border-top:1px solid var(--line);color:var(--fg3);font-size:12px;
@@ -125,6 +130,12 @@
     #promptBox{height:38vh}
   }
   @media (max-width:520px){
+    /* 窄屏：刻度 5 个太挤，只留「0 干净 / 70 重度 / 100」三个关键点 */
+    .ticks span:nth-child(2), .ticks span:nth-child(3){display:none}
+    /* 建议列表右侧留出呼吸空间，否则文字顶到屏幕边缘（实测贴边） */
+    .sect{padding:10px 12px}
+    ul.sug{padding-right:4px}
+    .sug li{margin-right:2px}
     /* 窄屏：顶栏两行内解决，示例按钮折行也不挤 */
     header h1 small{display:none}
     .demo{order:3;width:100%;justify-content:flex-start}
