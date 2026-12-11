@@ -304,12 +304,99 @@ async function cmdRewrite(mode, files, flags) {
   for (const file of files) {
     const text = readText(file);
     const before = analyze(text);
-    const units = buildUnits(text, { spans: before.spans });
-    const selected = selectUnits(units, flags);
-    const sv = savings(text, units, selected);
+    let units = buildUnits(text, { spans: before.spans });
 
     console.log(paint(c.bold)(`\n=== ${file}`));
     console.log(`  原文 ${fmtNum(before.stats.words)} 字（${before.stats.sentences} 句）｜AI 味 score=${before.score} ${levelTag(before.level)}`);
+
+    /**
+     * --deep：先让模型判一遍「规则看不出来」的段落，把判出问题的并入候选池。
+     *
+     * 这一步的价值在于**从诊断走到治疗**：
+     * 规则只认词频和句式，像「注水段落」「作者直接下结论」这类段落，
+     * 规则一分不给，于是 deslop 根本不会去改它们 —— 用户看到报告说「有注水」，
+     * 但改写时那段被跳过了，等于诊断和治疗不接。
+     *
+     * 做法：把模型判出问题的段落**补进 units**（分数按其严重度给），
+     * 这样后续 selectUnits / buildMessages / applyPatches 全都不用改，
+     * 天然纳入候选 —— 不另开一条并行路径，避免两套逻辑慢慢分叉。
+     */
+    let deepInfo = null;
+    if (flags.deep && !dryRun) {
+      const judged = await judgeSemantic(text, providerCfg);
+      if (!judged.available) {
+        console.log(paint(c.yellow)('  语义判断：' + (judged.reason === 'missing_api_key'
+          ? '没有 API key，跳过（只用规则选段）'
+          : `没成功（${judged.reason}），只用规则选段`)));
+      } else {
+        deepInfo = judged;
+        const byIdx = new Map();
+        const paras = text.split(/\n\s*\n/).filter((x) => x.trim());
+        for (const it of judged.items) {
+          const para = paras[it.i];
+          if (!para) continue;
+          // 三项里取最高分；>=6 才算「模型认为有问题」
+          const sev = Math.max(it.exposition || 0, it.filler || 0, it.tell || 0);
+          if (sev < 6) continue;
+          const at = text.indexOf(para);
+          if (at < 0) continue;
+          byIdx.set(it.i, { sev, why: it.why, at, para });
+        }
+        // 把模型判出问题的段落补成候选。
+        //
+        // 关键：已经存在的段落要**升级分数**，不是跳过。
+        // 实测踩过的坑：纯设定文里规则给每段 1.0 分（几乎没命中），
+        // 而 --min-score 默认 1.5，于是 selectUnits 一段都选不中，
+        // deslop 什么也不改 —— 模型判了 8/10 也没用。
+        // 所以：已有段落取「规则分」和「模型分」的较大值，并在理由里标注来源。
+        let added = 0;
+        let lifted = 0;
+        for (const [, d] of byIdx) {
+          const exists = units.find((u) => u.start === d.at);
+          if (exists) {
+            if (d.sev > exists.score) {
+              exists.score = d.sev;
+              exists.reasons = [
+                ...(exists.reasons || []),
+                { rule: 'semantic:' + (d.why || '模型判断'), weight: d.sev / 10, word: d.why || '模型判断' },
+              ];
+              exists.semanticLifted = true;
+              lifted += 1;
+            }
+            continue;
+          }
+          const claim = { start: d.at, end: d.at + d.para.trim().length, text: d.para.trim() };
+          const idx = paras.indexOf(d.para);
+          units.push({
+            id: idx,
+            start: claim.start,
+            end: claim.end,
+            text: claim.text,
+            line: lineOf(text, claim.start),
+            hits: 1,
+            // 用模型的严重度换算成 unit 分（6~10 → 6~10 分），
+            // 保证它至少和规则命中的段落同等优先，但不至于压过重度命中
+            score: d.sev,
+            words: countWords(claim.text),
+            reasons: [{ rule: 'semantic:' + (d.why || '模型判断'), weight: d.sev / 10, word: d.why || '模型判断' }],
+            semanticOnly: true,
+          });
+          added += 1;
+        }
+        units = units.sort((a, b) => a.start - b.start);
+        const parts2 = [];
+        if (added) parts2.push(`补进 ${added} 段规则没发现的候选`);
+        if (lifted) parts2.push(`把 ${lifted} 段规则低估的提到模型分`);
+        console.log(paint(c.dim)(
+          `  语义判断：模型看了 ${judged.items.length} 段` +
+          (parts2.length ? '，' + parts2.join('、') : '，没有改动候选') +
+          `（说明文腔 ${judged.summary.exposition}/10 ｜ 注水 ${judged.summary.filler}/10 ｜ 直说 ${judged.summary.tell}/10）`,
+        ));
+      }
+    }
+
+    const selected = selectUnits(units, flags);
+    const sv = savings(text, units, selected);
     console.log(`  命中段落 ${units.length} 段，本次选改 ${selected.length} 段｜${sv.note}`);
 
     if (!selected.length) {

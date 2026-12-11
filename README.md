@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20.11-brightgreen.svg)](https://nodejs.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](package.json)
-[![Tests](https://img.shields.io/badge/tests-173%20passing-brightgreen.svg)](#测试)
+[![Tests](https://img.shields.io/badge/tests-177%20passing-brightgreen.svg)](#测试)
 
 **[▶ 在线试试](https://ymtao0908-lgtm.github.io/dsnovel/)** —— 不用装任何东西，打开就能贴正文看分数。
 
@@ -113,7 +113,7 @@ node tools/build-web.mjs                 # 重新生成单文件网页版
 node tools/make-shot.mjs                 # 重截 README 那张图（需本机有 Edge/Chrome）
 node --test test/web-parity.test.mjs     # 网页版与 CLI 分数一致性对拍
 node --test test/e2e-cli.test.mjs        # deslop 全链路（本地假模型，不联网不花钱）
-node tools/test-all.mjs                  # 一次跑完引擎 + 工作台全部 173 项
+node tools/test-all.mjs                  # 一次跑完引擎 + 工作台全部 177 项
 node --test test/perf.test.mjs           # 50 万字性能 + 打分基线
 node --test test/short-text.test.mjs     # 短文本不该被判中度（样本量门槛）
 node --test test/wording.test.mjs        # 面向人的文案必须是中文、干净档不能说「优先删改」
@@ -155,8 +155,19 @@ dsnovel/
 所以做成**可选**的一步：
 
 ```bash
-node cli.mjs check 稿子.txt --deep
+node cli.mjs check  稿子.txt --deep   # 只诊断
+node cli.mjs deslop 稿子.txt --deep   # 诊断 + 把模型发现的段落直接纳入改写
 ```
+
+**`deslop --deep` 是「诊断」到「治疗」的那一步**：纯设定说明这类段落，
+规则给的分很低（实测每段 1.0，而 `--min-score` 默认 1.5），
+所以不加 `--deep` 时一段都选不中、什么也不改；加了之后模型把它们顶进候选，
+真的会被改写。对比：
+
+| | 选改段落 | 结果 |
+|---|---|---|
+| 不加 `--deep` | 0 段 | 什么都没改 |
+| 加 `--deep` | 1 段 | 采纳 1 段 |
 
 有 API key 才会跑。它只送**规则层已经标出的可疑段落**（最多 12 段、每段最多 400 字），
 一次调用判完三项，只打分和给理由，**一个字都不改你的正文**。
