@@ -63,6 +63,25 @@ for (const [rel] of files) {
 }
 
 // analyze 只是 rules 的再导出，单文件版里直接用规则层的 analyze。
+/**
+ * demo 文本从样例文件读，不在模板里手抄。
+ *
+ * 踩过的坑：DEMO_HIGH 原是手抄节选（351 字 / 3 段 / 65 分），而 test/samples
+ * 里的样例是 1252 字 / 12 段 / 83 分 —— 分数差 18。README 写「85 分」，
+ * 页面实际显示 65，三个数字互相对不上。
+ * 改成直接读文件，页面显示的就是 README 说的那一份。
+ */
+function readDemo(name) {
+  const fp = path.join(ROOT, 'test', 'samples', name);
+  if (!fs.existsSync(fp)) return '';
+  return fs.readFileSync(fp, 'utf8').replace(/\r\n/g, '\n').trim();
+}
+
+// JSON.stringify 会正确转义引号/反斜杠/换行，比自己拼字符串安全
+const DEMO_HIGH_JS =
+  'const DEMO_HIGH = ' + JSON.stringify(readDemo('slop-xuanhuan.txt') || '夜色渐浓。') + ';\n' +
+  'const DEMO_CLEAN = ' + JSON.stringify(readDemo('CONTROL-natural-kouyu.txt') || '他走进来，坐下。') + ';';
+
 const html = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -328,21 +347,7 @@ const ta = $('ta'), hl = $('hl');
 // 回填前把旧正文压栈，按钮可一键还原——因为 ta.value 是被程序改的，浏览器原生 Ctrl+Z 不认。
 const undoStack = [];
 
-const DEMO_HIGH = \`夜色渐浓，青云宗的山门被晚风轻拂，薄雾在石阶之间缓缓氤氲开来。少年立在断魂崖边，微微抬起眼眸，仿佛要把整片星河都收进眼底。他的指尖轻轻一颤，心底深处涌起一阵难以言喻的情绪。那是少年一生都要走完的路。那是少年不肯低头的执念。那是少年不能认输的宿命。
-
-他缓步走上崖顶的青石，夜风扑面而来，衣袂被吹得猎猎作响。他缓缓闭上双眼，似乎在聆听来自血脉深处的呼唤。在这一刻，他心中升起一股莫可名状的寒意。这是命运的齿轮在转动。这是宿命的宣判在落下。这是无法逃避的命运。
-
-“你当真要走这一步？”老者在夜色里缓缓开口。少年没有回头，只是微微扬起唇角，眼底亮得近乎灼人。“有些路从来没有人走通过，可是总得有人先去走。”他的声音很轻，却仿佛有千钧之重。“那我便先走。”少年说。那是他此生唯一的选择。那是他此生唯一的答案。\`;
-
-const DEMO_CLEAN = \`老赵把三轮车停在巷口，先摘下帽子扇了两下，才想起来忘了锁车。
-
-“面呢？”他冲里头喊。
-
-“锅还没开。”她探头出来，额头上有一道白印，是刚才靠着墙睡出来的。
-
-老赵不说话了。他从兜里摸出半包烟，抽出两根比了比，把长的那根又塞回去，短的点上。烟灰落在他鞋面上，他低头看了一眼，没拍。
-
-巷子那头有人在剁什么东西，一下一下的，不紧不慢。\`;
+${DEMO_HIGH_JS}
 
 function esc(s){
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -415,11 +420,18 @@ function run(){
     // 一个 span 可能命中多个词（「缓缓氤氲」里含「缓缓」，合并后也可能塞多个 reason）。
     // 早期版本只看 reasons[0].word，导致「微微」出现 2 次却只计 1 次。现在按每个 span 里
     // 所有出现的词库词分别计一次，词频才跟原文对得上。
+    // 「高频 AI 味词」只统计**真正的词条**。
+    // 原来的写法是 r.word || sp.text：结构类规则（long_sentence / dash_flood…）
+    // 没有 word 字段，于是整段正文被当成一个「词」塞进榜里 ——
+    // 实测出现过「。那是少年不能认输的宿命。 ×2」这种条目，明显不对。
+    // 现在只收 lexicon:* 类规则，且词条长度不超过 12 字（正常词库条目都远小于此）。
     const m = new Map();
     for (const sp of c.spans) {
-      const reasons = (sp.reasons && sp.reasons.length) ? sp.reasons : [{ word: sp.text, weight: 1 }];
-      for (const r of reasons) {
-        const w = r.word || sp.text;
+      for (const r of (sp.reasons || [])) {
+        const rule = String(r.rule || '');
+        if (!rule.startsWith('lexicon:')) continue;      // 结构规则不是「词」
+        const w = r.word;
+        if (!w || w.length > 12) continue;               // 防脏数据：词条不该是一句话
         const cur = m.get(w);
         if (cur) cur.n++;
         else m.set(w, { word: w, n: 1, weight: r.weight || 0 });
