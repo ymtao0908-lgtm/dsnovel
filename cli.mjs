@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { analyze } from './lib/core/analyze.mjs';
+import { judgeSemantic, semanticSuggestions } from './lib/core/semantic.mjs';
 import { countWords, paragraphs, lineOf } from './lib/core/segment.mjs';
 import { buildUnits, buildMessages, parsePatches, matchPatches, applyPatches, savings } from './lib/core/patch.mjs';
 import {
@@ -40,6 +41,8 @@ function parseArgs(argv) {
     // 新增：多轮迭代。漏登记会导致 `--rounds 3` 里的 3 被当成文件名，
     // 报 `ENOENT ... open '...\3'`（实测踩过）。
     'rounds', 'target',
+    // 注意：--deep / --json / --yes 这类是**布尔开关**，不能放进 takesValue，
+    // 否则 `--deep file.txt` 会把 file.txt 当成它的值吃掉。
   ]);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -85,6 +88,8 @@ const HELP = `dsnovel —— 中文小说「去 AI 味 / 扩写 / 钩子」本�
   --dry-run           只打印将要发送的内容与预估 token，不真的调用 API
   --json              报告以 JSON 输出
   --yes               不询问，直接调用 API
+  --deep              用模型再判一遍「规则做不准」的三项（说明文腔 / 注水 / 直说）
+                      需要 API key；判不出来会自动跳过，不影响本地结果
   --rounds <n>        最多迭代几轮改写（默认 1；每轮基于上一轮成稿重算并重新选段）
   --target <n>        分数降到 n 以下就停止迭代（默认 25）
 
@@ -133,7 +138,7 @@ function stripAnsi(s) {
 
 // ------------------------------------------------------------------ check
 
-function cmdCheck(files, flags) {
+async function cmdCheck(files, flags) {
   if (!files.length) {
     console.error('用法：node cli.mjs check <file...>');
     process.exit(2);
@@ -142,8 +147,38 @@ function cmdCheck(files, flags) {
   for (const f of files) {
     const text = readText(f);
     const r = analyze(text);
-    rows.push({ file: f, ...r });
+    rows.push({ file: f, ...r, _text: text });
   }
+
+  /**
+   * --deep：用模型再判一遍「规则做不准」的三项（说明文腔 / 注水 / 直说）。
+   *
+   * 刻意做成**可选且可失败**：
+   *   · 没 key → 打一行提示就跳过，本地结果照常给；
+   *   · 模型超时/回错格式 → 同样跳过，不污染检测；
+   *   · 只有真的判出来了才追加到建议里。
+   * 绝不让「语义层不可用」把整个 check 拖死 —— 这个工具的核心承诺是
+   * 「不用 key 也能用」。
+   */
+  if (flags.deep) {
+    for (const r of rows) {
+      const res = await judgeSemantic(r._text, {
+        provider: flags.provider,
+        model: flags.model,
+        baseUrl: flags['base-url'],
+        apiKey: flags.key,
+      });
+      if (!res.available) {
+        r.deepNote = res.reason === 'missing_api_key'
+          ? '没有 API key，跳过语义判断（本地规则结果不受影响）'
+          : `语义判断没成功（${res.reason}），已跳过`;
+      } else {
+        r.deep = res;
+        r.deepSuggestions = semanticSuggestions(res);
+      }
+    }
+  }
+  for (const r of rows) delete r._text;
   if (flags.json) {
     const out = rows.map((r) => ({
       file: r.file,
@@ -199,6 +234,22 @@ function cmdCheck(files, flags) {
       console.log(paint(c.dim)('诊断建议：'));
       for (const s of r.suggestions) console.log('  - ' + s);
     }
+    // --deep 的结果单独一段显示，和「本地规则」明确分开 ——
+    // 两者依据不同（规则是数出来的，语义是模型判的），混在一起会让人分不清哪个可信。
+    if (r.deepNote) {
+      console.log(paint(c.yellow)('语义判断：' + r.deepNote));
+    } else if (r.deep && r.deepSuggestions && r.deepSuggestions.length) {
+      console.log(paint(c.dim)('语义判断（模型看的，规则看不出来的那类）：'));
+      for (const s2 of r.deepSuggestions) console.log('  * ' + s2);
+      const sm = r.deep.summary;
+      console.log(paint(c.dim)(
+        `  （最高分：说明文腔 ${sm.exposition}/10 ｜ 注水 ${sm.filler}/10 ｜ 直说 ${sm.tell}/10；` +
+        `模型 ${r.deep.model || '未知'}）`,
+      ));
+    } else if (r.deep && r.deep.available) {
+      console.log(paint(c.green)('语义判断：这几项都没明显问题。'));
+    }
+
     const top = r.spans.slice(0, 8);
     if (top.length) {
       console.log(paint(c.dim)('最该改的片段：'));

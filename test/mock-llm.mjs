@@ -159,6 +159,33 @@ export function buildMockContent(lastUserText) {
     }
     return { content: JSON.stringify(patches), mode: 'patches-json', segments: patches.length };
   }
+  // semantic.mjs 的判定契约：user 里出现「段落 <n>（…）」标记时，
+  // 返回 {items:[{i,exposition,filler,tell,why}]}，让 --deep 全链路能被端到端测。
+  //
+  // 分数按段落内容给个**可预期的**值（不是随机）：含「分为/境界/规则」这类
+  // 设定词的判高分，其余给低分 —— 这样测试可以断言「模型判出说明文腔」。
+  if (/段落\s*\d+\s*（/.test(text)) {
+    const re = /---\s*段落\s*(\d+)（[^)]*）?---\n([\s\S]*?)(?=\n---\s*段落\s*\d+|$)/g;
+    const items = [];
+    let dm;
+    while ((dm = re.exec(text)) !== null) {
+      const i = Number(dm[1]);
+      const body = dm[2].trim();
+      const setting = /分为|境界|层次|规则|法则|体系|阶层|意味着|代表的/.test(body);
+      const vivid = /[色光影声风雨云雷雪雾火]|仿佛|如同/.test(body);
+      const tell = /(?:非常|十分|极度)(?:悲伤|愤怒|恐惧|开心)|意识到|明白了|命运/.test(body);
+      items.push({
+        i,
+        exposition: setting && !vivid ? 8 : 1,
+        filler: body.length < 30 ? 7 : 1,
+        tell: tell ? 8 : 0,
+        why: setting ? '在讲设定' : tell ? '直接下结论' : '尚可',
+      });
+    }
+    if (items.length) {
+      return { content: JSON.stringify({ items }), mode: 'judge-json', segments: items.length };
+    }
+  }
   // dsnovel compact 契约：整篇混排，模型回「改写后的段落文本」数组
   if (/要改的段落\s*\d+/.test(text)) {
     const re = /---\s*要改的段落\s*(\d+)[^\n]*\n([\s\S]*?)(?=\n---\s*要改的段落\s*\d+|\n（不要改）|\n请按契约返回|$)/g;

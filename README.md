@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20.11-brightgreen.svg)](https://nodejs.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](package.json)
-[![Tests](https://img.shields.io/badge/tests-161%20passing-brightgreen.svg)](#测试)
+[![Tests](https://img.shields.io/badge/tests-173%20passing-brightgreen.svg)](#测试)
 
 **[▶ 在线试试](https://ymtao0908-lgtm.github.io/dsnovel/)** —— 不用装任何东西，打开就能贴正文看分数。
 
@@ -113,7 +113,7 @@ node tools/build-web.mjs                 # 重新生成单文件网页版
 node tools/make-shot.mjs                 # 重截 README 那张图（需本机有 Edge/Chrome）
 node --test test/web-parity.test.mjs     # 网页版与 CLI 分数一致性对拍
 node --test test/e2e-cli.test.mjs        # deslop 全链路（本地假模型，不联网不花钱）
-node tools/test-all.mjs                  # 一次跑完引擎 + 工作台全部 161 项
+node tools/test-all.mjs                  # 一次跑完引擎 + 工作台全部 173 项
 node --test test/perf.test.mjs           # 50 万字性能 + 打分基线
 node --test test/short-text.test.mjs     # 短文本不该被判中度（样本量门槛）
 node --test test/wording.test.mjs        # 面向人的文案必须是中文、干净档不能说「优先删改」
@@ -139,6 +139,38 @@ dsnovel/
 ├─ web/dsnovel-web.html    单文件网页演示（零安装，只做检测）
 ├─ test/                   103 个用例（另有工作台 58 个） + mock LLM + 15 篇样例
 └─ tools/                  校准与调试小工具
+```
+
+## 可选：让模型判「规则判不准」的那三项
+
+规则层能数词、能量句长、能抓模板连发，但有三件事它做不准：
+
+| 项 | 为什么规则不行 |
+|---|---|
+| **说明文腔** | 「这个世界分为三层…」在讲设定，「雷云翻涌如沸」是画面。两者都没有动作词，正则分不开。 |
+| **注水** | 同样一段写景，有的是氛围，有的是凑字数。 |
+| **直说（tell）** | 「她很悲伤」和「她删了聊天记录」的区别，规则看不出来。 |
+
+这三项试过用正则做，调了三版全失败（会把正常描写误判成设定说明，或者反过来），
+所以做成**可选**的一步：
+
+```bash
+node cli.mjs check 稿子.txt --deep
+```
+
+有 API key 才会跑。它只送**规则层已经标出的可疑段落**（最多 12 段、每段最多 400 字），
+一次调用判完三项，只打分和给理由，**一个字都不改你的正文**。
+
+没有 key、模型超时、回复格式不对 —— 任一情况都自动跳过，
+本地规则结果照常给。这一层是**加法**，不是依赖。
+
+示例输出：
+
+```
+语义判断（模型看的，规则看不出来的那类）：
+  * 说明文腔偏重（8/10）：这段在讲设定，不是在写事。把设定拆进人物的观察或对话里
+    ｜例：「这个世界分为三层。第一层是普通人的世界。……」（在讲设定）
+  （最高分：说明文腔 8/10 ｜ 注水 1/10 ｜ 直说 0/10；模型 ...）
 ```
 
 ## 已知边界（务必知道）
