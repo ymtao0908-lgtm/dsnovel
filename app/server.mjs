@@ -374,7 +374,8 @@ function shortQuoteSkipped(units, cfg, opts = {}) {
   return units.filter((u) => u.score >= minScore && isShortQuoteUnit(u)).length;
 }
 
-async function runRewrite(text, cfg, opts = {}) {
+/** 单轮改写。多轮由下面的 runRewrite 包一层循环。 */
+async function runRewriteOnce(text, cfg, opts = {}) {
   const mode = opts.mode || 'deslop';
   const built0 = buildPrompt(text, cfg, opts);
   if (!built0.ok) return { ok: false, ...built0, before: built0.before || runCheck(text) };
@@ -573,6 +574,73 @@ async function runRewrite(text, cfg, opts = {}) {
     before: { score: before.score, level: before.level, words: before.stats.words },
     after: { score: after.score, level: after.level, words: after.stats.words },
     afterDetail: runCheck(applied.text),
+  };
+}
+
+/**
+ * 多轮迭代改写。
+ *
+ * 默认 rounds=1，行为与改动前**完全一致**（直接透传单轮结果，不做任何包装），
+ * 所以老调用方零影响。给了 rounds>1 才循环：
+ *   · 每轮基于上一轮的成稿重新分析、重新选段 —— 手动反复跑同一份原文，
+ *     会被同样那几段反复命中，钱花了分数不动；
+ *   · 分数达标（< target）就停；
+ *   · **分数不再下降也停** —— 实测 mock 第 2、3 轮都「采纳 12 段」但分数停在 76
+ *     （改动幅度太小，密度没变），继续跑只是白花钱。
+ *
+ * 和 CLI 的 `deslop --rounds` 是同一套语义，两边保持一致。
+ */
+async function runRewrite(text, cfg, opts = {}) {
+  const rounds = Math.max(1, Math.min(5, Number(opts.rounds) || 1));
+  if (rounds === 1) return runRewriteOnce(text, cfg, opts);
+
+  const target = Number(opts.target) || 25;
+  const log = [];
+  let cur = text;
+  let last = null;
+  let prevScore = null;
+
+  for (let round = 1; round <= rounds; round += 1) {
+    const scored = analyze(cur);
+    if (round > 1 && scored.score < target) break;   // 已达到目标
+
+    const r = await runRewriteOnce(cur, cfg, opts);
+    // 单轮的失败（无 key / 已经够干净 / 调用出错）直接返回，不要吞掉原因
+    if (!r.ok) return round === 1 ? r : { ...r, rounds: log };
+
+    const gained = r.after.score < r.before.score;
+    log.push({
+      round,
+      scoreBefore: r.before.score,
+      scoreAfter: r.after.score,
+      applied: r.applied.length,
+      rejected: r.rejected.length,
+    });
+
+    cur = r.text;
+    last = r;
+
+    if (r.after.score < target) break;               // 达标
+    if (!gained) break;                              // 分数没降，再跑也是白花钱
+    const now = r.after.score;
+    if (prevScore !== null && now >= prevScore) break;
+    prevScore = now;
+  }
+
+  if (!last) return runRewriteOnce(text, cfg, opts);
+  return {
+    ...last,
+    rounds: log,
+    roundCount: log.length,
+    stoppedReason:
+      last.after.score < target
+        ? 'target_reached'
+        : log.length >= rounds
+          ? 'max_rounds'
+          : 'no_improvement',
+    // before 始终是**最初**那稿的分数，否则用户看不出总变化
+    before: { ...last.before, score: log[0].scoreBefore },
+    originalScore: log[0] ? log[0].scoreBefore : last.before.score,
   };
 }
 

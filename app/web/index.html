@@ -203,6 +203,11 @@
           <option value="hook">加钩子（章末更抓人）</option>
         </select>
         <button class="primary" id="btnRewrite">开始改写</button>
+        <select id="rounds" class="mini" title="一次点击连续改几轮：每轮基于上一轮的成稿重新分析。分数不再下降会自动提前停，不会白烧钱。">
+          <option value="1">1 轮</option>
+          <option value="2">2 轮</option>
+          <option value="3">3 轮</option>
+        </select>
         <button id="rewriteFallback" style="display:none;border-color:var(--acc);color:var(--acc)" title="Key 用不了，改走免 Key 模式">➜ 改走免 Key 模式</button>
         <button id="rewriteForce" style="display:none" title="整篇 AI 味本来就很低时，本地会先拦一下不让你花钱；确实想整篇过一遍就点这里">AI 味低也照改</button>
         <button id="btnPrompt" title="不花 API 钱：导出提示词，丢进 DSH/任意聊天窗口跑，再把回复贴回来">复制提示词（免 Key）</button>
@@ -878,6 +883,8 @@ async function doRewrite(force){
       max: +$('maxUnits').value,
       lines: state.selected.size ? [...state.selected] : null,
       force: force === true,
+      rounds: +($('rounds') ? $('rounds').value : 1) || 1,
+      target: 25,
     });
     if (!r.ok){
       // 本地先拦一道：整篇分数本来就低（clean 级）就别花钱洗 —— 硬洗会把作者自己的口语改坏
