@@ -13,6 +13,8 @@
 
 本地打分，只把 AI 味最重的几段发给模型改写，其余原文逐字不动。
 
+**English** — Chinese web-fiction runs through a local detector before it ever costs a token: it scores "AI flavour" 0–100 from stock-phrase density and structural patterns (uniform sentence length, every paragraph closing on a lyrical line, triple parallelism, emotion stated instead of shown) and pinpoints the offending passages. Only those passages go to a model — long chapters send out about **17%** of their text, the rest is copied back verbatim. Zero dependencies, needs Node and nothing else. **[Try it in the browser — no install, no upload](https://ymtao0908-lgtm.github.io/dsnovel/).**
+
 零依赖，只要有 Node。不用 key 也能先看「哪儿像 AI 写的」。
 
 ```bash
