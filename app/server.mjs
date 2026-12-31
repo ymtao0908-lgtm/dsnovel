@@ -326,6 +326,8 @@ function runCheck(text) {
     structureHits: r.counts?.structureHits ?? 0,
     topWords: top,
     units: units.map((u) => ({
+      id: u.id,
+      para: u.id + 1,
       line: u.line,
       start: u.start,
       end: u.end,
@@ -439,7 +441,7 @@ async function runRewriteOnce(text, cfg, opts = {}) {
       message: '还没有可用的模型 API Key。点右上角「设置」填一个；没有 Key 也能用「复制提示词」模式，把提示词丢进 DSH 聊天窗口里跑。',
       savings: built0.savings,
       prompt: promptInfo,
-      selectedLines: built0.selectedLines,
+      selectedLines: built0.selectedLines, selectedParas: built0.selectedParas,
       before: built0.before,
     };
   }
@@ -472,7 +474,7 @@ async function runRewriteOnce(text, cfg, opts = {}) {
       route: status.keyFrom,
       keyTail: status.keyTail,
       savings: built0.savings,
-      selectedLines: built0.selectedLines,
+      selectedLines: built0.selectedLines, selectedParas: built0.selectedParas,
       before: built0.before,
     };
   }
@@ -498,6 +500,7 @@ async function runRewriteOnce(text, cfg, opts = {}) {
       if (!u) return null;
       return {
         line: a.line,
+        para: u.id + 1,
         score: +u.score.toFixed(2),
         hits: u.hits,
         reasonWords: [...new Set((u.reasons || []).map((x) => x.word).filter(Boolean))].slice(0, 6),
@@ -575,7 +578,7 @@ async function runRewriteOnce(text, cfg, opts = {}) {
     mode: built0.mode,   // 提示词排版名（单元编号 / 整篇混排），给「免 Key」那套提示词显示用
     action: mode,        // 用户选的动作：deslop / expand / hook
     savings: built0.savings,
-    selectedLines: built0.selectedLines,
+    selectedLines: built0.selectedLines, selectedParas: built0.selectedParas,
     skippedShort: shortQuoteSkipped(units, cfg, opts),
     prompt: {
       chars: promptInfo.chars,
@@ -702,7 +705,7 @@ function buildPrompt(text, cfg, opts = {}) {
     score: before.score,
     level: before.level,
     skippedShort: shortQuoteSkipped(units, cfg, opts),
-    selectedLines: selected.map((u) => u.line),
+    selectedLines: selected.map((u) => u.line), selectedParas: selected.map((u) => u.id + 1),
     pairs,
     savings: sv,
     prompt: {
@@ -748,7 +751,7 @@ function applyReply(text, cfg, opts = {}) {
     rejected: applied.rejected,
     unmatched: unmatched.length,
     changedWords: applied.changedWords,
-    selectedLines: selected.map((u) => u.line),
+    selectedLines: selected.map((u) => u.line), selectedParas: selected.map((u) => u.id + 1),
     before: { score: before.score, level: before.level, words: before.stats.words },
     after: { score: after.score, level: after.level, words: after.stats.words },
     afterDetail: runCheck(applied.text),

@@ -411,7 +411,7 @@ export function applyPatches(text, units, patches, opts = {}) {
     changedWords += Math.abs(countWords(c.t) - countWords(c.u.text));
   }
   const applied = chosen
-    .map((c) => ({ id: c.u.id, line: c.u.line, ratio: +c.ratio.toFixed(2), before: c.u.text, after: c.t }))
+    .map((c) => ({ id: c.u.id, para: c.u.id + 1, line: c.u.line, ratio: +c.ratio.toFixed(2), before: c.u.text, after: c.t }))
     .sort((a, b) => a.line - b.line);
   return { text: out, applied, rejected, changedWords };
 }

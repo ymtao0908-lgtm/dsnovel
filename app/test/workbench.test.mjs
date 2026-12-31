@@ -196,3 +196,31 @@ test('/api/check：命中原因给人看的中文标签（reasonLabels/ruleLabel
     srv.stop();
   }
 });
+
+test('/api/check：命中段带「第几段」的段号 para（与空行行号 line 分开），且选中段能换算成段号', async (t) => {
+  const srv = startServer();
+  try {
+    assert.ok(await waitUp(srv.port), '服务没就绪');
+    const text = '他缓缓地抬起头，眼中闪过一丝不易察觉的光芒。\n\n窗外的雨丝似乎也在诉说某种无声的哀愁，仿佛整个世界都安静了下来。\n\n这一刻，他仿佛看到了命运的轮廓在缓缓展开。';
+    const r = await fetch(`http://127.0.0.1:${srv.port}/api/check`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    assert.equal(r.status, 200);
+    const c = await r.json();
+    assert.ok(c.units.length >= 2, '三个段落里应至少命中 2 段，实际 ' + c.units.length);
+    for (const u of c.units) {
+      assert.equal(typeof u.line, 'number');
+      assert.equal(typeof u.para, 'number');
+      assert.ok(u.para > 0 && u.para <= 3, `段号应在段落数内: ${u.para}`);
+    }
+    // 空行被跳过 → 段号是 1,2,3 连续，行号是 1,3,5
+    const paras = [...new Set(c.units.map((u) => u.para))].sort((a, b) => a - b);
+    assert.deepEqual(paras, [1, 2, 3]);
+    const lines = c.units.map((u) => u.line);
+    assert.ok(lines.every((n) => n % 2 === 1), `line 应是原始行号（含空行）: ${lines}`);
+  } finally {
+    srv.stop();
+  }
+});

@@ -963,7 +963,7 @@ function locateWord(word){
   const c = state.check; if (!c) return;
   const s = c.spans.find(s=>s.text === word); if (!s) return;
   const before = ta.value.slice(0, s.start);
-  const line = before.split('\n').length;
+  const line = ta.value.split('\n').slice(0, before.split('\n').length).filter(x=>x.trim()).length || 1;
   const pct = s.start / Math.max(1, ta.value.length);
   ta.focus();
   ta.setSelectionRange(s.start, s.end);
@@ -981,7 +981,7 @@ function locateLine(line){
   const pct = start / Math.max(1, ta.value.length);
   ta.scrollTop = Math.max(0, pct * ta.scrollHeight - ta.clientHeight/3);
   syncScroll();
-  log(`定位到第 ${line} 段（${u.words} 字，${u.hits} 处命中）`, 'hi');
+  log(`定位到第 ${u.para || line} 段（${u.words} 字，${u.hits} 处命中）`, 'hi');
 }
 
 /* -------- 命中段落地板：筛选 / 排序 / 渲染 -------- */
@@ -991,7 +991,7 @@ function visibleUnits(){
   let list = c.units.filter(u=>{
     if (state.filter === 'sel' && !state.selected.has(u.line)) return false;
     if (!q) return true;
-    return String(u.line) === q || (u.preview || '').includes(q);
+    return String(u.line) === q || String(u.para || u.line) === q || (u.preview || '').includes(q);
   });
   list = [...list];
   if (state.sort === 'line') list.sort((a,b)=>a.line-b.line);
@@ -1019,7 +1019,7 @@ function renderUnits(){
     return `<label class="unit ${on?'sel':''}" data-line="${u.line}"${reasons}>
       <input type="checkbox" ${on} data-line="${u.line}" />
       <span class="info">
-        <span class="l1"><span class="sc">${u.score}</span><span>第 ${u.line} 段</span><span>${u.words} 字</span><span>命中 ${u.hits}</span><button type="button" class="loc" data-line="${u.line}" title="在正文里滚到并选中这一段" aria-label="在正文里定位第 ${u.line} 段">定位</button></span>
+        <span class="l1"><span class="sc">${u.score}</span><span>第 ${u.para || u.line} 段</span><span>${u.words} 字</span><span>命中 ${u.hits}</span><button type="button" class="loc" data-line="${u.line}" title="在正文里滚到并选中这一段" aria-label="在正文里定位第 ${u.para || u.line} 段">定位</button></span>
         <span class="l2">${esc(u.preview)}</span>
         ${labels.length ? `<span class="l3">${esc(labels.slice(0,4).join(' · '))}</span>` : ''}
       </span></label>`;
@@ -1040,7 +1040,7 @@ $('btnSelTop').addEventListener('click', ()=>{
   const tops = [...c.units].sort((a,b)=>b.score-a.score).slice(0, +$('maxUnits').value).map(u=>u.line);
   state.selected = new Set(tops);
   paint();
-  log(`已自动勾选分值最高的 ${tops.length} 段（第 ${tops.join('、')} 段）。`, 'hi');
+  log(`已自动勾选分值最高的 ${tops.length} 段（第 ${[...c.units].sort((a,b)=>b.score-a.score).slice(0, +$('maxUnits').value).map(u=>u.para||u.line).join('、')} 段）。`, 'hi');
 });
 $('btnSelNone').addEventListener('click', ()=>{ state.selected = new Set(); paint(); });
 
@@ -1144,11 +1144,11 @@ function showDiff(r){
   };
   const rows = r.applied.map(a=>`
     <div style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px">
-      <div style="color:var(--fg3);font-size:12px;margin-bottom:6px">第 ${a.line} 段 · 长度比 ${a.ratio}</div>${whyOf(a.line)}
+      <div style="color:var(--fg3);font-size:12px;margin-bottom:6px">第 ${a.para || a.line} 段 · 长度比 ${a.ratio}</div>${whyOf(a.line)}
       <div style="color:var(--badfg);font-size:13px;line-height:1.8;text-decoration:line-through;text-decoration-color:rgba(248,81,73,.5)">${esc(a.before)}</div>
       <div style="color:var(--okfg);font-size:13px;line-height:1.8;margin-top:8px">${esc(a.after)}</div>
     </div>`).join('');
-  const rej = r.rejected.length ? `<p class="hint">被拒绝：${r.rejected.map(x=>`第 ${x.i ?? x.id ?? '?'} 段（${esc(x.why)}）`).join('、')}</p>` : '';
+  const rej = r.rejected.length ? `<p class="hint">被拒绝：${r.rejected.map(x=>{ const n = (Number.isFinite(x.i) ? x.i : x.id); return `第 ${Number.isFinite(n) ? n + 1 : '?'} 段（${esc(x.why)}）`; }).join('、')}</p>` : '';
   $('dfBody').innerHTML = (rows || '<p class="hint">没有可采纳的段落。</p>') + rej;
   $('dlgDiff').showModal();
   $('dfApply').onclick = ()=>{
@@ -1175,7 +1175,7 @@ $('btnPrompt').addEventListener('click', async ()=>{
     $('pgReply').value = '';
     state.promptPairs = r.pairs || [];
     $('pgInfo').innerHTML =
-      `这次要改 <b>${r.selectedLines.length}</b> 段（第 ${r.selectedLines.slice(0,14).join('、')}${r.selectedLines.length>14?'…':''} 段）· 动作 ${({deslop:'去AI味',expand:'扩写',hook:'加钩子'})[r.action] || '去AI味'}（提示词排版：${r.mode}）<br>` +
+      `这次要改 <b>${r.selectedLines.length}</b> 段（第 ${(r.selectedParas || r.selectedLines).slice(0,14).join('、')}${r.selectedLines.length>14?'…':''} 段）· 动作 ${({deslop:'去AI味',expand:'扩写',hook:'加钩子'})[r.action] || '去AI味'}（提示词排版：${r.mode}）<br>` +
       `只送 ${r.savings.sentWords}/${r.savings.totalWords} 字；prompt ${r.prompt.chars} 字符 ≈ 输入 <b>${r.prompt.estIn}</b> tokens，` +
       `对比「整篇原样丢给模型」基线 ${r.prompt.baselineIn} tokens → ` +
       (r.prompt.savedPct >= 0 ? `<b style="color:var(--okfg)">省 ${r.prompt.savedPct}%</b>` : `<b style="color:var(--warnfg)">多 ${Math.abs(r.prompt.savedPct)}%（短稿正常）</b>`) +
