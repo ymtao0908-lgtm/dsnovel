@@ -51,25 +51,45 @@ structure  = sat(structureDensity, 3, 55, 0.55)// 结构模式密度
 uniformity = min(22, uniformity)              // 段长方差过小 = 句式太工整
 punctuation= min(15, punctuation)
 dialogue   = min(18, dialogueScore)           // 对白僵硬：全是完整句、没有语气词
-score = clamp(round((strong + weak) * 1.0 + structure * 1.0 + uniformity * 1.0
-                    + punctuation * 0.6 + dialogue * 0.7))
+rhythm     = rhythmPenalty(text)（≤40，样本量够才算）  // 统计层：词库里没有的词它也能看
+
+// 八项先加权求和，再对 70 分以上做「软压缩」，避免多篇全挤在 100
+raw = (strong + weak) * 1.0 + structure * 1.0 + uniformity * 1.0
+    + punctuation * 0.6 + dialogue * 0.7 + rhythm * 1.0
+score = raw <= 70 ? round(raw)
+      : round(70 + 30 * (1 - exp(-(raw - 70) / 22)))
 ```
 
-- **强/弱信号分界**：词库条目 `weight >= 0.9` 算强信号。像 `忽然`(0.35)、`慢慢`(0.5)、`深深`(0.45) 这类**本身正常、只是在 AI 文里过密**的词被降权，不会把一篇好文冤枉成重度。
-- **结构模式**（在 `rules.mjs` 里）：`repeated_opener`（连续段以同一词开头）、`negation_then`（不是 A，而是 B）、`parallel_triple`（三连排比）、`golden_ending`（段尾拔高抒情）、`direct_emotion`（情绪直给）、`stiff_dialogue`（对白全是完整句）等。
+- **`rhythm` 统计层（`lib/core/style.mjs`）**：只看结构统计量，不看词表。七个特征——
+  相邻句长差（`adjRatio`）、段落长度变异（`paraCv`）、相邻段字数差（`paraAdjRatio`）、
+  句首两字多样性（`openerDiv`）、了/的比（`leRatio`）、句长种类占比（`uniqLenRatio`）、
+  4-gram 重复率（`rep4`）。样本量门槛是「≥12 句、≥4 段、≥300 字」，不够一律不计分
+  （短文本不该被统计量判刑，`test/short-text.test.mjs` 守着）。
+  为什么要有这层：把 6 篇 slop 的词库命中整段换成中性填充后，旧引擎从 67~83 掉到
+  29~45，**一篇都判不回 slop**；加上统计层后，换词之后仍全部 ≥60（见下「换词规避」）。
+  这是「用词」与「节奏」两条独立的证据线，检测平台普遍也是按 困惑度/突发性/词汇丰富度
+  这类统计特征看，无模型可跑的本地版本用的是它们的手算代理。
 
 **校准证据**（`node tools/calib.mjs`，本仓库自带样例）：
 
 ```
-slop-xuanhuan.txt    81 heavy     slop-xianxia.txt     67 medium
-slop-kehuan.txt      75 heavy     slop-wuxianxian.txt  66 medium
-slop-dushi.txt       73 heavy     slop-yanqing.txt     64 medium
-                                 ^ 6 篇刻意写满 AI 味的阳性样例，min = 64（要求 ≥ 60）
+slop-xuanhuan.txt    97 heavy     slop-xianxia.txt     93 medium
+slop-kehuan.txt      96 heavy     slop-wuxianxian.txt  93 medium
+slop-dushi.txt       93 heavy     slop-yanqing.txt     91 medium
+                                 ^ 6 篇刻意写满 AI 味的阳性样例，min = 91（要求 ≥ 60）
 CONTROL-natural-kouyu.txt  5 clean  ^ 自然口语对照，max = 5（要求 ≤ 25）
-其余 8 篇正常题材样例          12~29  ^ 中性档，判为「文笔偏自然」
+其余 8 篇正常题材样例          13~30  ^ 中性档，判为「文笔偏自然」
 ```
 
-分数是**相对指标**，不是「AIGC 检测通过率」。用它看趋势（改前 81 → 改后 40 是实打实的改善），不要拿它去跟任何检测平台对赌。
+**词库被换掉之后还认不认得出**（`node ../ab/run-ab.mjs ../ab/engB` 口径）：
+
+| 指标 | 旧版（只有词库+结构） | 现在（+统计层） |
+|---|---|---|
+| 6 篇 slop 最低分 | 67 | 91 |
+| 关掉词库后 slop 最低分 | 33 | 61 |
+| 把词库命中整段换成中性填充后仍 ≥60 | **0 / 6** | **6 / 6** |
+
+分数是**相对指标**，不是「AIGC 检测通过率」。用它看趋势（改前 97 → 改后 40 是实打实的改善），不要拿它去跟任何检测平台对赌。
 
 ## 3. 省 token 的两个关键设计
 

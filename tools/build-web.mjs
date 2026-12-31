@@ -50,6 +50,7 @@ function read(rel) {
 const files = [
   ['lib/core/segment.mjs', 'S'],
   ['lib/lexicon.data.mjs', 'L'],
+  ['lib/core/style.mjs', 'Y'], // rhythmPenalty：rules.mjs 依赖它，必须排在 rules 之前
   ['lib/core/rules.mjs', 'R'],
   ['lib/core/patch.mjs', 'P'], // buildUnits 在这里：网页版也要「命中段落」列表
 ];

@@ -1,6 +1,6 @@
 {
   "name": "dsnovel",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "中文小说「去 AI 味」工具链：本地打分，只把 AI 味最重的段落发给模型改写，其余原文逐字不动。",
   "type": "module",
   "private": true,

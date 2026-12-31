@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20.11-brightgreen.svg)](https://nodejs.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](package.json)
-[![Tests](https://img.shields.io/badge/tests-177%20passing-brightgreen.svg)](#测试)
+[![Tests](https://img.shields.io/badge/tests-185%20passing-brightgreen.svg)](#测试)
 
 **[▶ 在线试试](https://ymtao0908-lgtm.github.io/dsnovel/)** —— 不用装任何东西，打开就能贴正文看分数。
 
@@ -13,7 +13,7 @@
 
 <img src="docs/screenshot.png" width="900" alt="dsnovel 界面：左边正文被标出 AI 味片段，右边是分数与诊断">
 
-<sub>上图为真实运行截图（同一段文字：83 分 / 重度）。</sub>
+<sub>上图为真实运行截图（同一段文字：97 分 / 重度）。</sub>
 
 本地打分，只把 AI 味最重的几段发给模型改写，其余原文逐字不动。
 
@@ -85,7 +85,7 @@ start web\dsnovel-web.html     # Windows
 
 单文件、无外部依赖、纯前端。可以用鼠标把 `.txt` 拖进去，也可以点页面上的
 「试一段 AI 味重的」和「试一段自然的」直接对比效果（实测同一套引擎：
-AI 味样例 81 分，自然样例 2 分）。
+AI 味样例 97 分，自然样例 5 分）。
 
 **它还能直接帮你改，不用填 key**：点「复制改写提示词」，会生成一段只包含
 「AI 味最重的几段 + 少量上下文」的指令，复制后粘到任意 AI 对话框（DeepSeek / 豆包 /
@@ -119,7 +119,7 @@ node tools/build-web.mjs                 # 重新生成单文件网页版
 node tools/make-shot.mjs                 # 重截 README 那张图（需本机有 Edge/Chrome）
 node --test test/web-parity.test.mjs     # 网页版与 CLI 分数一致性对拍
 node --test test/e2e-cli.test.mjs        # deslop 全链路（本地假模型，不联网不花钱）
-node tools/test-all.mjs                  # 一次跑完引擎 + 工作台全部 177 项
+node tools/test-all.mjs                  # 一次跑完引擎 + 工作台全部 185 项
 node --test test/perf.test.mjs           # 50 万字性能 + 打分基线
 node --test test/short-text.test.mjs     # 短文本不该被判中度（样本量门槛）
 node --test test/wording.test.mjs        # 面向人的文案必须是中文、干净档不能说「优先删改」
@@ -143,7 +143,7 @@ dsnovel/
 │     └─ patch.mjs         选段、构造 prompt、解析返回、倒序回填
 ├─ app/                    本地网页工作台（零依赖，功能完整）
 ├─ web/dsnovel-web.html    单文件网页演示（零安装，只做检测）
-├─ test/                   103 个用例（另有工作台 58 个） + mock LLM + 15 篇样例
+├─ test/                   127 个用例（另有工作台 58 个） + mock LLM + 15 篇样例
 └─ tools/                  校准与调试小工具
 ```
 
