@@ -163,3 +163,36 @@ test('/api/check 的命中段带 start/end，且能切出该段原文（「定�
     srv.stop();
   }
 });
+
+test('/api/check：命中原因给人看的中文标签（reasonLabels/ruleLabel），英文原名仍保留', async (t) => {
+  const srv = startServer();
+  try {
+    assert.ok(await waitUp(srv.port), '服务没就绪');
+    const text = '他缓缓地抬起头，目光仿佛穿透了时光。\n\n窗外的雨丝似乎也在诉说某种无声的哀愁。';
+    const r = await fetch(`http://127.0.0.1:${srv.port}/api/check`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const c = await r.json();
+    assert.ok(Array.isArray(c.units) && c.units.length > 0, '应有命中段');
+    let seen = 0;
+    for (const u of c.units) {
+      assert.ok(Array.isArray(u.reasons) && u.reasons.every((x) => typeof x === 'string'), 'reasons 应仍是英文规则名数组');
+      assert.ok(Array.isArray(u.reasonLabels) && u.reasonLabels.length > 0, `每个命中段应有中文原因标签: ${JSON.stringify(u.reasons)}`);
+      assert.equal(u.reasonLabels.length, Math.min(6, u.reasons.length), '中英标签数量应一致');
+      for (const lab of u.reasonLabels) {
+        assert.ok(/[\u4e00-\u9fff]/.test(lab), `标签应是中文: ${lab}`);
+        assert.ok(!/^(lexicon:|[a-z_]+$)/.test(lab), `标签不该是裸英文规则名: ${lab}`);
+      }
+      seen++;
+    }
+    assert.ok(seen > 0);
+    for (const s of c.spans || []) {
+      assert.equal(typeof s.rule, 'string', 'span.rule 保留英文原名（机器可读）');
+      assert.ok(/[\u4e00-\u9fff]/.test(s.ruleLabel), `span.ruleLabel 应是中文: ${s.ruleLabel}`);
+    }
+  } finally {
+    srv.stop();
+  }
+});

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 import { analyze } from './lib/core/analyze.mjs';
+import { RULE_CN, CATEGORY_CN } from './lib/core/rules.mjs';
 import { buildUnits, buildMessages, parsePatches, matchPatches, resolvePatches, applyPatches, savings } from './lib/core/patch.mjs';
 import { callLLM, resolveProvider, UsageMeter, PROVIDERS, PRICE_TABLE } from './lib/providers.mjs';
 
@@ -286,6 +287,17 @@ function providerStatus(cfg) {
 /* ------------------------------------------------------------------ *
  * 检测 / 改写
  * ------------------------------------------------------------------ */
+/** 机器规则名 → 中文名。span.reasons[].rule 仍是英文（引擎/测试要靠它），只有给人看的文案走这里。 */
+function ruleLabel(rule) {
+  if (!rule) return '';
+  const s = String(rule);
+  if (s.startsWith('lexicon:')) {
+    const cat = s.slice(8);
+    return '词库·' + (CATEGORY_CN[cat] || cat);
+  }
+  return RULE_CN[s] || s;
+}
+
 /** 把 analyze() 的结果整理成界面好用的形状，顺便给出「逐段」视图。 */
 function runCheck(text) {
   const r = analyze(text);
@@ -321,6 +333,7 @@ function runCheck(text) {
       score: +u.score.toFixed(2),
       hits: u.hits,
       reasons: [...new Set((u.reasons || []).map((x) => x.rule || x))].slice(0, 6),
+      reasonLabels: [...new Set((u.reasons || []).map((x) => ruleLabel(x.rule || x)).filter(Boolean))].slice(0, 6),
       preview: u.text.length > 60 ? u.text.slice(0, 60) + '…' : u.text,
     })),
     stats: {
@@ -343,6 +356,7 @@ function runCheck(text) {
       text: s.text,
       severity: s.severity,
       rule: s.reasons?.[0]?.rule || '',
+      ruleLabel: ruleLabel(s.reasons?.[0]?.rule || ''),
     })),
   };
 }
@@ -488,6 +502,7 @@ async function runRewriteOnce(text, cfg, opts = {}) {
         hits: u.hits,
         reasonWords: [...new Set((u.reasons || []).map((x) => x.word).filter(Boolean))].slice(0, 6),
         reasonRules: [...new Set((u.reasons || []).map((x) => x.rule).filter(Boolean))].slice(0, 4),
+        reasonLabels: [...new Set((u.reasons || []).map((x) => ruleLabel(x.rule)).filter(Boolean))].slice(0, 4),
       };
     })
     .filter(Boolean);
