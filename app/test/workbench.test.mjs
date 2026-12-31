@@ -224,3 +224,16 @@ test('/api/check：命中段带「第几段」的段号 para（与空行行号 l
     srv.stop();
   }
 });
+
+test('index.html 不再用原生 prompt/confirm（会阻塞渲染进程），改走页内 #dlgAsk', async () => {
+  const fs = await import('node:fs');
+  const url = new URL('../web/index.html', import.meta.url);
+  const html = fs.readFileSync(url, 'utf8');
+  assert.ok(!/\bprompt\s*\(/.test(html), '不该再有原生 prompt(');
+  assert.ok(!/\bconfirm\s*\(/.test(html), '不该再有原生 confirm(');
+  assert.ok(/<dialog[^>]+id="dlgAsk"/.test(html), '页内确认框 dlgAsk 应存在');
+  assert.ok(/function askDialog\s*\(/.test(html), 'askDialog 应存在');
+  assert.ok(/function askText\s*\(/.test(html), 'askText 应存在');
+  assert.ok(/function askConfirm\s*\(/.test(html), 'askConfirm 应存在');
+  assert.ok(/addEventListener\('cancel'/.test(html), 'Esc 取消要靠 cancel 事件（不能只依赖 close 事件）');
+});

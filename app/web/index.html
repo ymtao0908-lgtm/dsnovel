@@ -565,6 +565,20 @@
   </form>
 </dialog>
 
+<dialog id="dlgAsk" aria-label="确认">
+  <form method="dialog">
+    <div class="dh" id="askTitle"></div>
+    <div class="db">
+      <p class="hint" id="askMsg" style="white-space:pre-wrap;margin:0"></p>
+      <div class="row" id="askRow"><label id="askLabel"></label><input id="askInput" /></div>
+    </div>
+    <div class="df">
+      <button type="button" id="askNo">取消</button>
+      <button class="primary" value="ok" id="askYes">确定</button>
+    </div>
+  </form>
+</dialog>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const ta = $('ta'), hl = $('hl');
@@ -1225,9 +1239,67 @@ $('pgApply').addEventListener('click', async (e)=>{
   btn.disabled = false;
 });
 
+/* -------- 页内弹窗（替代原生 prompt/confirm） --------
+   原生 prompt/confirm 会阻塞整个渲染进程：在嵌入壳、自动化或某些浏览器配置下页面会直接卡死。
+   这里用同一个 <dialog id="dlgAsk"> 接管两类询问，调用方仍是「等一个结果」的写法。 */
+function askDialog(opts){
+  const dlg = $('dlgAsk');
+  $('askTitle').textContent = opts.title || '';
+  const msg = $('askMsg');
+  msg.textContent = opts.msg || '';
+  msg.style.display = opts.msg ? '' : 'none';
+  const row = $('askRow');
+  if (opts.ask){
+    row.style.display = '';
+    $('askLabel').textContent = opts.label || '';
+    $('askInput').value = opts.value || '';
+  } else {
+    row.style.display = 'none';
+  }
+  $('askYes').textContent = opts.okText || '确定';
+  $('askNo').textContent = opts.cancelText || '取消';
+  if (dlg.open) dlg.close('cancel');
+  return new Promise((resolve)=>{
+    // 不依赖 dialog 的 close 事件：某些嵌入式 WebView / 自动化环境里它不发射。
+    // 直接由按钮、回车、Esc 驱动 settle，同时自己把窗口关掉。
+    let settled = false;
+    const cancelValue = opts.ask ? null : false;
+    function cleanup(){
+      $('askYes').removeEventListener('click', onYes);
+      $('askNo').removeEventListener('click', onNo);
+      $('askInput').removeEventListener('keydown', onKey);
+      dlg.removeEventListener('cancel', onCancel);
+    }
+    function finish(value){
+      if (settled) return;
+      settled = true;
+      cleanup();
+      dlg.close('ok');
+      resolve(value);
+    }
+    function onYes(){ finish(opts.ask ? $('askInput').value : true); }
+    function onNo(){ finish(cancelValue); }
+    function onKey(e){
+      if (e.key === 'Enter'){ e.preventDefault(); e.stopPropagation(); onYes(); }
+      else if (e.key === 'Escape'){ e.preventDefault(); onNo(); }
+    }
+    function onCancel(e){ e.preventDefault(); finish(cancelValue); }
+    $('askYes').addEventListener('click', onYes);
+    $('askNo').addEventListener('click', onNo);
+    $('askInput').addEventListener('keydown', onKey);
+    dlg.addEventListener('cancel', onCancel);
+    dlg.returnValue = '';
+    dlg.showModal();
+    if (opts.ask){ const inp = $('askInput'); inp.focus(); inp.select(); }
+    else $('askYes').focus();
+  });
+}
+async function askText(title, label, value){ const v = await askDialog({ title, ask: true, label, value }); return v === null ? null : v; }
+async function askConfirm(title, msg){ return (await askDialog({ title, msg })) === true; }
+
 /* -------- 文件 -------- */
 $('btnOpenFile').addEventListener('click', async ()=>{
-  const p = prompt('输入文件的完整路径（也可以在资源管理器里把 .txt 拖到本页面上）：', '');
+  const p = await askText('打开文件', '文件的完整路径（也可以把 .txt 直接拖到本页面上）', '');
   if (!p) return;
   await openPath(p);
 });
@@ -1243,15 +1315,15 @@ async function openPath(p){
   }catch(e){ log('打不开：' + esc(e.message), 'bad'); }
 }
 $('btnSaveAs').addEventListener('click', async ()=>{
-  const base = prompt('保存到哪个路径？（.txt 结尾；建议另存新文件，不要覆盖原稿）', '');
+  const base = await askText('另存为', '路径（.txt 结尾；建议另存新文件，别覆盖原稿）', '');
   if (!base) return;
   try{
     const r = await api('/api/save', { file: base, text: ta.value });
     log('已保存：' + esc(r.file), 'ok');
   }catch(e){ log('保存失败：' + esc(e.message), 'bad'); }
 });
-$('btnClear').addEventListener('click', ()=>{
-  if (!confirm('清空编辑区？（原文如果没保存就没了）')) return;
+$('btnClear').addEventListener('click', async ()=>{
+  if (!(await askConfirm('清空编辑区', '清空编辑区？（原文如果没保存就没了）'))) return;
   pushHist('清空编辑区', ta.value, true);
   ta.value = ''; state.selected = new Set(); state.pending = null; state.original = null;
   syncEmpty();
@@ -1329,9 +1401,9 @@ function downloadText(name, text){
   document.body.appendChild(a); a.click();
   setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-$('btnDownload').addEventListener('click', ()=>{
+$('btnDownload').addEventListener('click', async ()=>{
   if (!ta.value.trim()) return log('没有内容可导出。', 'warn');
-  let name = prompt('存成什么文件名？（会下载到浏览器的「下载」文件夹）', `小说-改稿-${stamp()}.txt`);
+  let name = await askText('导出正文', '存成什么文件名？（会下载到浏览器的「下载」文件夹）', `小说-改稿-${stamp()}.txt`);
   if (!name) return;
   if (!/\.txt$/i.test(name)) name += '.txt';
   downloadText(name, ta.value);
@@ -1340,7 +1412,7 @@ $('btnDownload').addEventListener('click', ()=>{
 $('btnSaveBack').addEventListener('click', async ()=>{
   const file = state.origPath;
   if (!file) return log('还没打开过文件。先点右上角「打开文件」选一个 .txt，之后这个按钮才能覆盖保存。', 'warn');
-  if (!confirm(`确定用编辑区现在的内容覆盖这个文件吗？\n\n${file}\n\n（会先自动留一份历史快照，但仍建议先「另存为文件」备份）`)) return;
+  if (!(await askConfirm('覆盖原文件', `确定用编辑区现在的内容覆盖这个文件吗？\n\n${file}\n\n（会先自动留一份历史快照，但仍建议先「另存为文件」备份）`))) return;
   try{
     await api('/api/stash', { text: ta.value });      // 覆盖前先落一份快照
     const r = await api('/api/save', { file, text: ta.value });
@@ -1373,7 +1445,7 @@ function splitBySize(text, max){
   return out.map((t,i)=>({ title:`第${i+1}块`, text:t }));
 }
 function safeName(s){ return String(s).replace(/[\\/:*?"<>|\s]+/g,'_').slice(0,40); }
-$('btnChunks').addEventListener('click', ()=>{
+$('btnChunks').addEventListener('click', async ()=>{
   const text = ta.value;
   if (!text.trim()) return log('没有内容可拆。', 'warn');
   const byChapter = detectChapters(text);
@@ -1381,7 +1453,8 @@ $('btnChunks').addEventListener('click', ()=>{
   if (byChapter.length >= 2){
     parts = byChapter.map((c,i)=>({ title:`${String(i+1).padStart(4,'0')}-${safeName(c.title)}`, text:c.text }));
   } else {
-    const max = +(prompt('没找到章节标题。按每块多少字切？（建议 3000~8000）', '5000') || 0);
+    const ans = await askText('拆分成多章', '没找到章节标题，按每块多少字切？（建议 3000~8000）', '5000');
+    const max = +(ans || 0);
     if (!max || max < 500) return;
     parts = splitBySize(text, max).map((c,i)=>({ title:`${String(i+1).padStart(4,'0')}-${c.title}`, text:c.text }));
   }
@@ -1577,7 +1650,7 @@ $('btnCost').addEventListener('click', async ()=>{
 $('ctRefresh').addEventListener('click', async (e)=>{ e.preventDefault(); const u = await refreshCost(); if (u) renderCost(u); });
 $('ctReset').addEventListener('click', async (e)=>{
   e.preventDefault();
-  if (!confirm('清空费用流水？\n\n只是把这张账本清掉，不影响你的稿子和设置。')) return;
+  if (!(await askConfirm('清空费用流水', '清空费用流水？\n\n只是把这张账本清掉，不影响你的稿子和设置。'))) return;
   await api('/api/usage/reset', { scope: 'all' });
   const u = await refreshCost();
   if (u) renderCost(u);
@@ -1587,7 +1660,7 @@ $('ctReset').addEventListener('click', async (e)=>{
 $('fCost').addEventListener('click', ()=>{ if (state.costLine) $('btnCost').click(); });
 // 退出：关掉后台的 node 进程。页面会留在原地，刷新就没了——想再用双击桌面图标。
 $('btnQuit').addEventListener('click', async ()=>{
-  if (!confirm('关掉工作台？\n\n（编辑区的内容已经自动存进 draft.txt，不会丢；要再用就双击桌面的「小说去AI味」）')) return;
+  if (!(await askConfirm('退出工作台', '关掉工作台？\n\n（编辑区的内容已经自动存进 draft.txt，不会丢；要再用就双击桌面的「小说去AI味」）'))) return;
   try {
     await fetch('/api/shutdown', { method:'POST' });
     log('工作台已关闭，这个页面可以关掉了。要再用就双击桌面的「小说去AI味」。', 'hi');

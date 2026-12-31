@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20.11-brightgreen.svg)](https://nodejs.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](package.json)
-[![Tests](https://img.shields.io/badge/tests-191%20passing-brightgreen.svg)](#测试)
+[![Tests](https://img.shields.io/badge/tests-192%20passing-brightgreen.svg)](#测试)
 
 **[▶ 在线试试](https://ymtao0908-lgtm.github.io/dsnovel/)** —— 不用装任何东西，打开就能贴正文看分数。
 
@@ -110,7 +110,8 @@ Windows 上直接双击 `app/启动.cmd`。界面里能做：实时高亮、勾�
 没有稿子的话，空编辑器上直接点「试一段 AI 味重的 / 试一段自然的 / 全部样例…」，
 15 条真实语料（6 条 AI 味重 + 9 条自然）载入即出分；`Ctrl+K` 打开命令面板，
 打字就能找到所有操作（检测、样例、快照、拆章、替换、夜间……）；命中段点「定位」直接滚到正文那一行并整段选中；段号按「第几段」（空行不算）显示，与字数统计的段落数一致；
-参数与模式刷新后仍记得。
+参数与模式刷新后仍记得；所有确认框/输入框都是页内弹窗，不再用浏览器原生 `prompt/confirm`
+（原生弹窗会卡住整个渲染进程，嵌入壳和自动化里尤其明显）。
 工作台的详细说明见 [`app/说明.md`](app/说明.md)。
 
 ## 测试
@@ -123,7 +124,7 @@ node tools/build-web.mjs                 # 重新生成单文件网页版
 node tools/make-shot.mjs                 # 重截 README 那张图（需本机有 Edge/Chrome）
 node --test test/web-parity.test.mjs     # 网页版与 CLI 分数一致性对拍
 node --test test/e2e-cli.test.mjs        # deslop 全链路（本地假模型，不联网不花钱）
-node tools/test-all.mjs                  # 一次跑完引擎 + 工作台全部 191 项
+node tools/test-all.mjs                  # 一次跑完引擎 + 工作台全部 192 项
 node --test test/perf.test.mjs           # 50 万字性能 + 打分基线
 node --test test/short-text.test.mjs     # 短文本不该被判中度（样本量门槛）
 node --test test/wording.test.mjs        # 面向人的文案必须是中文、干净档不能说「优先删改」
@@ -147,7 +148,7 @@ dsnovel/
 │     └─ patch.mjs         选段、构造 prompt、解析返回、倒序回填
 ├─ app/                    本地网页工作台（零依赖，功能完整）
 ├─ web/dsnovel-web.html    单文件网页演示（零安装，只做检测）
-├─ test/                   127 个用例（另有工作台 64 个） + mock LLM + 15 篇样例
+├─ test/                   127 个用例（另有工作台 65 个） + mock LLM + 15 篇样例
 └─ tools/                  校准与调试小工具
 ```
 
