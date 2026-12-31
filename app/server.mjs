@@ -915,6 +915,39 @@ async function route(req, res) {
     if (scope === 'session' || scope === 'all') SESSION_METER.reset();
     return send(res, 200, { ok: true, scope, ledgerCount: LEDGER.length, session: SESSION_METER.total });
   }
+  // 内置样例（空态引导用）：样例本来就在 test/samples 里当回归语料用，
+  // 直接复用同一份文件 —— 免得维护两份；只暴露固定白名单里的 .txt。
+  if (req.method === 'GET' && p === '/api/samples') {
+    const dir = path.join(HERE, 'test', 'samples');
+    const names = {
+      'slop-dushi': ['AI 味重 · 都市', 'ai'],
+      'slop-kehuan': ['AI 味重 · 科幻', 'ai'],
+      'slop-wuxianxian': ['AI 味重 · 无限流', 'ai'],
+      'slop-xianxia': ['AI 味重 · 仙侠', 'ai'],
+      'slop-xuanhuan': ['AI 味重 · 玄幻', 'ai'],
+      'slop-yanqing': ['AI 味重 · 言情', 'ai'],
+      'CONTROL-natural-kouyu': ['自然口语（对照组）', 'human'],
+      'dushi-lingchendian': ['自然 · 都市', 'human'],
+      'dushi-zhichang-shangxian': ['自然 · 都市职场', 'human'],
+      'kehuan-moshi-diri': ['自然 · 科幻末日', 'human'],
+      'wuxianxian-lunhui': ['自然 · 无限流', 'human'],
+      'xianxia-wendao': ['自然 · 仙侠', 'human'],
+      'xuanhuan-fentian': ['自然 · 玄幻', 'human'],
+      'xuanyi-disanbayaoshi': ['自然 · 悬疑', 'human'],
+      'yanqing-xiayu': ['自然 · 言情', 'human'],
+    };
+    const samples = [];
+    for (const id of Object.keys(names)) {
+      const f = path.join(dir, id + '.txt');
+      let text = '';
+      try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      let score = null, level = '';
+      try { const a = analyze(text); score = a.score; level = a.level; } catch { /* 样例坏了也别 500 */ }
+      samples.push({ id, name: names[id][0], group: names[id][1], chars: text.length, score, level, text });
+    }
+    samples.sort((a, b) => (b.score || 0) - (a.score || 0));
+    return send(res, 200, { ok: true, samples });
+  }
   if (req.method === 'GET' && p === '/api/status') {
     // 启动脚本靠它判断「是不是已经有一个工作台在跑了」，免得重复起一个实例。
     // dataDir/isolated 是给自检脚本看的：isolated=false 说明这个实例用的是用户自己的草稿/配置/流水，
@@ -985,6 +1018,10 @@ async function route(req, res) {
   if (req.method === 'GET' && p === '/api/draft') {
     const text = fs.existsSync(DRAFT_FILE) ? fs.readFileSync(DRAFT_FILE, 'utf8') : '';
     return send(res, 200, { text, snapshots: listSnapshots().slice(0, 10) });
+  }
+  // 全部快照清单（快照对话框用）：只给元信息，正文要 POST /api/snapshot 单独取
+  if (req.method === 'GET' && p === '/api/snapshots') {
+    return send(res, 200, { ok: true, snapshots: listSnapshots() });
   }
   // 读回某个快照
   if (req.method === 'POST' && p === '/api/snapshot') {

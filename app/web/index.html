@@ -190,6 +190,26 @@
   .smp s{color:var(--badfg);text-decoration-color:rgba(207,34,46,.45)}
   .smp b{color:var(--okfg);font-weight:400}
 
+  /* 空态引导：没有任何正文时盖在编辑器上的那层。容器本身不吃点击（pointer-events:none），
+     只有里面的按钮吃 —— 否则点空白处就没法把光标放进 textarea 打字了。 */
+  .empty{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:14px;padding:24px;text-align:center;pointer-events:none}
+  .empty.off{display:none}
+  .empty .et{font-size:15px;color:var(--fg2);line-height:1.8;max-width:560px}
+  .empty .et b{color:var(--fg)}
+  .empty .eb{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;pointer-events:none}
+  .empty .eb button{pointer-events:auto}
+  .empty .es{font-size:12px;color:var(--fg3);line-height:1.7;max-width:560px}
+  /* 样例 / 快照列表项 */
+  .pick{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:7px;cursor:pointer;
+    border:1px solid transparent;font-size:12.5px;color:var(--fg2)}
+  .pick:hover{background:var(--bg3);border-color:var(--line2)}
+  .pick .pn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+  .pick .pm{font-family:var(--mono);font-size:11.5px;color:var(--fg3);white-space:nowrap}
+  .pick .ps{font-family:var(--mono);font-weight:700;font-size:12px;min-width:30px;text-align:right}
+  .pick .ps.hi{color:var(--badfg)} .pick .ps.lo{color:var(--okfg)}
+  .pick.cur{border-color:var(--acc)}
+  .pick .pdel{font-size:11px;color:var(--fg3);border:0;background:none;cursor:pointer}
   dialog{background:var(--bg2);color:var(--fg);border:1px solid var(--line2);border-radius:10px;
     padding:0;width:min(620px,92vw);box-shadow:var(--shadow)}
   dialog::backdrop{background:var(--backdrop)}
@@ -203,6 +223,8 @@
   .field label{color:var(--fg2);font-size:12.5px}
   .hint{color:var(--fg3);font-size:12px;line-height:1.7}
   .hint code{background:var(--bg3);padding:1px 5px;border-radius:4px;font-family:var(--mono);font-size:11.5px}
+  #cmdList{max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+  .cmdrow .pm{max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   details summary{cursor:pointer;color:var(--fg2);font-size:12.5px}
   details p{color:var(--fg3);font-size:12.5px;line-height:1.8;margin:8px 0 0}
   #busy{display:none;align-items:center;gap:8px;color:var(--fg2);font-size:13px}
@@ -226,6 +248,7 @@
     <button id="btnCfg">设置（API Key）</button>
     <button class="ghost" id="btnTheme" title="现在是白底，点一下换成夜间配色">🌙 夜间</button>
     <button class="ghost" id="btnHelp">AI 味自查表</button>
+    <button class="ghost" id="btnCmd" title="Ctrl+K：所有操作一个输入框找（Windows 上也能用）">命令面板</button>
     <button class="ghost" id="btnQuit" title="关掉后台的工作台（想再用就双击桌面的「小说去AI味」）">退出</button>
   </header>
 
@@ -233,13 +256,13 @@
     <section id="left">
       <div id="bar">
         <button class="primary" id="btnCheck">检测 AI 味</button>
-        <select id="mode" title="润色模式">
+        <select id="mode" title="润色模式" aria-label="润色模式">
           <option value="deslop">去 AI 味（改写命中段）</option>
           <option value="expand">扩写加料（加细节/对话）</option>
           <option value="hook">加钩子（章末更抓人）</option>
         </select>
         <button class="primary" id="btnRewrite">开始改写</button>
-        <select id="rounds" class="mini" title="一次点击连续改几轮：每轮基于上一轮的成稿重新分析。分数不再下降会自动提前停，不会白烧钱。">
+        <select id="rounds" class="mini" aria-label="连续改写轮数" title="一次点击连续改几轮：每轮基于上一轮的成稿重新分析。分数不再下降会自动提前停，不会白烧钱。">
           <option value="1">1 轮</option>
           <option value="2">2 轮</option>
           <option value="3">3 轮</option>
@@ -281,9 +304,16 @@
       </div>
       <div id="editor">
         <div id="hl"></div>
-        <textarea id="ta" spellcheck="false" placeholder="把小说正文贴到这里，或点右上角「打开文件」／直接把 .txt 拖进来。
-
-只有命中的段落会被送去改写，其余原文不动 —— 这就是省 token 的关键。"></textarea>
+        <textarea id="ta" spellcheck="false" placeholder="" aria-label="小说正文"></textarea>
+        <div class="empty" id="empty">
+          <div class="et">还没有正文。贴一段进来，或<b>先看一个现成的例子</b>。<br>检测是本地算的，不花钱、不联网。</div>
+          <div class="eb">
+            <button class="ghost" id="ebSlop" title="AI 味重的样例，练手用">试一段 AI 味重的</button>
+            <button class="ghost" id="ebNatural" title="自然写作的对照组，分数应该很低">试一段自然的</button>
+            <button class="ghost" id="ebAll" title="全部 15 个样例，按题材和 AI 味分组，点一下载入">全部样例…</button>
+          </div>
+          <div class="es">也可以拖一个 .txt 进来，或直接点正文区开始打字（这层提示会自动消失）。<br>只有命中的段落会被送去改写，其余原文不动 —— 这就是省 token 的关键。</div>
+        </div>
       </div>
       <div id="foot">
         <span id="fWords">0 字</span><span id="fParas">0 段</span><span id="fSent">0 句</span>
@@ -312,11 +342,11 @@
         <div class="sect">
           <h3>命中段落 <span id="unitCount" style="color:var(--fg3);font-weight:400"></span></h3>
           <div id="filterbar">
-            <input id="q" placeholder="搜段落（按内容或段号，如 12）" />
+            <input id="q" aria-label="搜索命中段" placeholder="搜段落（按内容或段号，如 12）" />
             <button class="ghost mini" id="fAll" title="显示全部命中段">全部</button>
             <button class="ghost mini" id="fSel" title="只显示已勾选的段">已选</button>
             <button class="ghost mini" id="fTop" title="只显示分值最高的 15 段（先改最像 AI 的）">最高分</button>
-            <select id="fSort" class="mini" title="排序方式">
+            <select id="fSort" class="mini" title="排序方式" aria-label="命中段排序方式">
               <option value="score">按分值高→低</option>
               <option value="line">按段号顺序</option>
             </select>
@@ -335,12 +365,12 @@
           <div class="kv" id="kv"></div>
         </div>
       </div>
-      <div id="log"><span class="t">就绪。</span></div>
+      <div id="log" role="log" aria-live="polite"><span class="t">就绪。</span></div>
     </aside>
   </main>
 </div>
 
-<dialog id="dlgCfg">
+<dialog id="dlgCfg" aria-label="设置">
   <form method="dialog">
     <div class="dh">模型设置</div>
     <div class="db">
@@ -371,7 +401,7 @@
   </form>
 </dialog>
 
-<dialog id="dlgHelp">
+<dialog id="dlgHelp" aria-label="AI 味自查表">
   <form method="dialog">
     <div class="dh">人工自查：AI 味最重的 7 个特征</div>
     <div class="db">
@@ -400,7 +430,7 @@
   </form>
 </dialog>
 
-<dialog id="dlgPrompt">
+<dialog id="dlgPrompt" aria-label="改写提示词">
   <form method="dialog">
     <div class="dh">免 Key 模式：把提示词交给任意聊天窗口</div>
     <div class="db">
@@ -425,7 +455,7 @@
   </form>
 </dialog>
 
-<dialog id="dlgDiff">
+<dialog id="dlgDiff" aria-label="改稿对照">
   <form method="dialog">
     <div class="dh" id="dfTitle">改写结果</div>
     <div class="db" id="dfBody" style="max-height:60vh;overflow:auto"></div>
@@ -436,7 +466,7 @@
   </form>
 </dialog>
 
-<dialog id="dlgTidy">
+<dialog id="dlgTidy" aria-label="一键文字体检">
   <form method="dialog">
     <div class="dh">一键文字体检 <span class="hint" style="font-weight:400">纯本地整理 · 不联网 · 不花 token</span></div>
     <div class="db">
@@ -452,7 +482,7 @@
   </form>
 </dialog>
 
-<dialog id="dlgCost">
+<dialog id="dlgCost" aria-label="费用明细">
   <form method="dialog">
     <div class="dh">费用明细 <span class="hint" style="font-weight:400">只统计真正调用过模型的次数（本地检测、文字体检、复制提示词都不花钱）</span></div>
     <div class="db">
@@ -468,7 +498,7 @@
   </form>
 </dialog>
 
-<dialog id="dlgReplace">
+<dialog id="dlgReplace" aria-label="整篇替换">
   <form method="dialog">
     <div class="dh">整篇替换</div>
     <div class="db">
@@ -480,6 +510,52 @@
     <div class="df">
       <button value="cancel">取消</button>
       <button class="primary" id="rpGo" value="go">全部替换</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgSamples" aria-label="样例库">
+  <form method="dialog">
+    <div class="dh">样例库 <span class="hint" style="font-weight:400">15 段真实语料 · 6 段 AI 味重 + 9 段自然对照</span></div>
+    <div class="db">
+      <p class="hint">点一行就载入编辑器（会进撤销历史，<code>Ctrl+Z</code> 能退回去）。分数是本地检测器现算的，不联网。</p>
+      <div class="row" id="smTabs">
+        <button type="button" class="mini" id="smTabAll">全部</button>
+        <button type="button" class="mini" id="smTabAi">AI 味重</button>
+        <button type="button" class="mini" id="smTabHuman">自然对照</button>
+      </div>
+      <div id="smList" style="max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:2px"></div>
+    </div>
+    <div class="df">
+      <button value="cancel">关闭</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgSnaps" aria-label="历史快照">
+  <form method="dialog">
+    <div class="dh">历史快照 <span class="hint" style="font-weight:400">每 5 分钟自动留一份 · 改坏了能翻回来</span></div>
+    <div class="db">
+      <p class="hint" id="snInfo">正在读取…</p>
+      <div id="snList" style="max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:2px"></div>
+      <p class="hint">点一行载入编辑器，载入前会先把当前正文记进撤销历史。</p>
+    </div>
+    <div class="df">
+      <button value="cancel">关闭</button>
+      <button id="snRefresh">刷新</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgCmd" aria-label="命令面板">
+  <form method="dialog">
+    <div class="dh">命令面板 <span class="hint" style="font-weight:400">Ctrl+K · 打字筛，回车执行，Esc 关</span></div>
+    <div class="db">
+      <input id="cmdQ" placeholder="想做什么？例如：检测 / 样例 / 快照 / 拆分 / 改写 / 夜间" autocomplete="off" aria-label="搜索命令" />
+      <div id="cmdList" role="listbox" aria-label="可用命令"></div>
+    </div>
+    <div class="df">
+      <button value="cancel">关闭</button>
     </div>
   </form>
 </dialog>
@@ -705,6 +781,9 @@ function render(){
 }
 function syncScroll(){ hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; }
 ta.addEventListener('scroll', syncScroll);
+/** 空态引导层的显隐：只有正文为空时才盖着；一有字就撤掉（不管字是贴的、拖的、还是样例载入的）。 */
+function syncEmpty(){ const e = $('empty'); if (e) e.classList.toggle('off', !!ta.value.trim()); }
+ta.addEventListener('input', syncEmpty);
 
 /* ------------------------------ 检测 ------------------------------ */
 let checkTimer = null;
@@ -714,7 +793,8 @@ function scheduleCheck(delay){
 }
 async function doCheck(silent){
   const text = ta.value;
-  if (!text.trim()){ state.check = null; paintEmpty(); render(); return; }
+  syncEmpty();
+  if (!text.trim()){ state.check = null; state.selected = new Set(); state.pending = null; state.original = null; paintEmpty(); render(); return; }
   if (text.length > 60000 && !silent){
     log('正文超过 6 万字，暂停实时检测（以免打字卡顿）。点「检测 AI 味」手动跑一次。', 'warn');
     return;
@@ -753,6 +833,7 @@ function paintEmpty(){
   $('sMark').style.left = '0%'; $('sBreaks').innerHTML='';
   $('topWords').innerHTML = '<span class="hint">先点「检测 AI 味」</span>';
   $('units').innerHTML = '<p class="hint">还没有检测结果。</p>';
+  $('unitCount').textContent = '';
   $('sugs').innerHTML = '<li class="hint">—</li>'; $('kv').innerHTML='';
   foot();
 }
@@ -807,10 +888,11 @@ function foot(){
   $('fSent').textContent = (c ? c.stats.sentences : 0) + ' 句';
   const sel = state.selected.size;
   const selWords = c ? c.units.filter(u=>state.selected.has(u.line)).reduce((a,u)=>a+u.words,0) : 0;
-  $('fSel').textContent = `选中命中 ${sel} 段（${selWords} 字）`;
-  const saveTxt = c && c.stats.words
+  $('fSel').textContent = sel ? `选中命中 ${sel} 段（${selWords} 字）` : `命中 ${c ? c.units.length : 0} 段 — 还没勾选`;
+  const none = c && c.units.length && !sel;
+  const saveTxt = c && c.stats.words && !none
     ? `预计送出 ${selWords}/${c.stats.words} 字 = ${(selWords / c.stats.words * 100).toFixed(1)}%（省掉 ${(100 - selWords / c.stats.words * 100).toFixed(1)}% 输入）`
-    : '';
+    : (none ? '勾选段落（或点「自动选高分」）后，这里会算预计送出多少字、省掉多少输入' : '');
   $('fCost').innerHTML = saveTxt + (state.costLine ? `<span style="margin-left:12px;color:var(--fg3)">｜${esc(state.costLine)}</span>` : '');
   $('fCost').style.cursor = state.costLine ? 'pointer' : '';
   $('fCost').title = state.costLine ? '点这里看费用明细' : '';
@@ -822,8 +904,33 @@ ta.addEventListener('scroll', syncScroll);
 
 $('btnCheck').addEventListener('click', ()=>doCheck(true));
 
-$('minScore').addEventListener('input', e=>{ $('lblMin').textContent = e.target.value; $('lblSum').textContent = e.target.value + ' · ' + $('maxUnits').value; });
-$('maxUnits').addEventListener('input', e=>{ $('lblMax').textContent = e.target.value; $('lblSum').textContent = $('minScore').value + ' · ' + e.target.value; if(state.check) paint(); });
+$('minScore').addEventListener('input', e=>{ $('lblMin').textContent = e.target.value; $('lblSum').textContent = e.target.value + ' · ' + $('maxUnits').value; savePrefs(); });
+$('maxUnits').addEventListener('input', e=>{ $('lblMax').textContent = e.target.value; $('lblSum').textContent = $('minScore').value + ' · ' + e.target.value; if(state.check) paint(); savePrefs(); });
+/* 下次打开还记得上次的模式/轮数/门槛/段数 —— 不用每次重调 */
+function savePrefs(){
+  try{
+    localStorage.setItem('dsnovel-prefs', JSON.stringify({
+      mode: $('mode').value, rounds: $('rounds').value,
+      minScore: $('minScore').value, maxUnits: $('maxUnits').value,
+    }));
+  }catch(e){ /* 隐私模式就算了 */ }
+}
+function loadPrefs(){
+  let p = null;
+  try{ p = JSON.parse(localStorage.getItem('dsnovel-prefs') || 'null'); }catch(e){}
+  if (!p || typeof p !== 'object') return;
+  if (p.mode && [...$('mode').options].some(o=>o.value === p.mode)) $('mode').value = p.mode;
+  if (p.rounds && [...$('rounds').options].some(o=>o.value === p.rounds)) $('rounds').value = p.rounds;
+  const lo = +p.minScore, hi = +p.maxUnits;
+  if (Number.isFinite(lo)) $('minScore').value = String(lo);
+  if (Number.isFinite(hi)) $('maxUnits').value = String(hi);
+  $('lblMin').textContent = $('minScore').value;
+  $('lblMax').textContent = $('maxUnits').value;
+  $('lblSum').textContent = $('minScore').value + ' · ' + $('maxUnits').value;
+}
+loadPrefs();
+$('mode').addEventListener('change', savePrefs);
+$('rounds').addEventListener('change', savePrefs);
 
 $('units').addEventListener('click', (e)=>{
   const box = e.target.closest('input[type=checkbox]');
@@ -1125,6 +1232,7 @@ $('btnClear').addEventListener('click', ()=>{
   if (!confirm('清空编辑区？（原文如果没保存就没了）')) return;
   pushHist('清空编辑区', ta.value, true);
   ta.value = ''; state.selected = new Set(); state.pending = null; state.original = null;
+  syncEmpty();
   doCheck(true); autoStash();
 });
 
@@ -1498,6 +1606,187 @@ function autoStash(){
 }
 
 /* -------- 启动 -------- */
+/* ------------------- 样例库（空态引导与「全部样例…」共用） ------------------- */
+let SAMPLES = null;          // 缓存 /api/samples 的结果，一次会话只拉一次
+let sampleTab = 'all';
+async function fetchSamples(){
+  if (SAMPLES) return SAMPLES;
+  const r = await fetch('/api/samples');          // 只读接口：api() 一律带 POST 体，会打到 404
+  const j = await r.json();
+  if (!j || !j.ok) throw new Error((j && j.error) || '样例接口不可用');
+  SAMPLES = j.samples || [];
+  return SAMPLES;
+}
+function sampleRow(s){
+  return `<div class="pick" data-id="${esc(s.id)}" title="${esc(s.name)}">
+    <span class="pn">${esc(s.name)}</span>
+    <span class="pm">${s.chars} 字</span>
+    <span class="ps ${s.score >= 60 ? 'hi' : 'lo'}">${s.score == null ? '–' : s.score}</span>
+  </div>`;
+}
+function renderSamples(){
+  const list = SAMPLES || [];
+  const rows = list.filter(s => sampleTab === 'all' ? true : (sampleTab === 'ai' ? s.group === 'ai' : s.group !== 'ai'));
+  $('smList').innerHTML = rows.length ? rows.map(sampleRow).join('') : '<p class="hint">没有样例。</p>';
+  for (const id of ['smTabAll','smTabAi','smTabHuman']){
+    const on = (id === 'smTabAll' && sampleTab === 'all') || (id === 'smTabAi' && sampleTab === 'ai') || (id === 'smTabHuman' && sampleTab === 'human');
+    $(id).classList.toggle('primary', on);
+  }
+}
+async function openSamples(){
+  try{
+    await fetchSamples();
+    renderSamples();
+    $('dlgSamples').showModal();
+  }catch(e){ log('样例加载失败：' + esc(e.message), 'bad'); }
+}
+/** 载入一个样例：先记历史再改正文，然后立刻跑一次检测（本地，不花钱）。 */
+async function loadSample(id){
+  const s = (SAMPLES || []).find(x => x.id === id);
+  if (!s){ log('没有这个样例：' + esc(id), 'warn'); return; }
+  pushHist('载入样例：' + s.name, ta.value, true);
+  applyText(s.text);
+  syncEmpty();
+  state.selected = new Set();
+  log(`已载入样例「<b>${esc(s.name)}</b>」（${s.chars} 字，本地分数 ${s.score == null ? '–' : s.score}）。点「检测 AI 味」看逐段明细。`, 'hi');
+  await doCheck(true);
+}
+/* 空态里的两个快捷按钮：各拉一个最典型的（AI 味重挑都市、自然挑口语对照）。 */
+$('ebSlop').addEventListener('click', async ()=>{
+  try{ await fetchSamples(); loadSample('slop-dushi'); }catch(e){ log('样例加载失败：' + esc(e.message), 'bad'); }
+});
+$('ebNatural').addEventListener('click', async ()=>{
+  try{ await fetchSamples(); loadSample('CONTROL-natural-kouyu'); }catch(e){ log('样例加载失败：' + esc(e.message), 'bad'); }
+});
+$('ebAll').addEventListener('click', openSamples);
+$('smList').addEventListener('click', (e)=>{
+  const row = e.target.closest('.pick');
+  if (!row) return;
+  $('dlgSamples').close();
+  loadSample(row.dataset.id);
+});
+$('smTabAll').addEventListener('click', ()=>{ sampleTab = 'all'; renderSamples(); });
+$('smTabAi').addEventListener('click', ()=>{ sampleTab = 'ai'; renderSamples(); });
+$('smTabHuman').addEventListener('click', ()=>{ sampleTab = 'human'; renderSamples(); });
+
+/* ------------------- 历史快照对话框（修 #btnSnaps 那个一直没接线的死按钮） ------------------- */
+function fmtTime(ms){
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function renderSnaps(list){
+  if (!list.length){
+    $('snList').innerHTML = '<p class="hint">还没有快照。正文有改动后每 5 分钟会自动留一份。</p>';
+    $('snInfo').textContent = '当前没有可恢复的快照。';
+    return;
+  }
+  $('snInfo').textContent = `共 ${list.length} 份，最新的是 ${fmtTime(list[0].mtime)}。`;
+  $('snList').innerHTML = list.map((s, i)=>`<div class="pick" data-file="${esc(s.file)}">
+      <span class="pn">${i === 0 ? '最新 · ' : ''}${esc(fmtTime(s.mtime))}</span>
+      <span class="pm">${s.bytes} 字节</span>
+    </div>`).join('');
+}
+async function openSnaps(){
+  $('dlgSnaps').showModal();
+  await refreshSnaps();
+}
+async function refreshSnaps(){
+  try{
+    const r = await (await fetch('/api/snapshots')).json();
+    renderSnaps(r.snapshots || []);
+  }catch(e){ $('snInfo').textContent = '读取快照清单失败：' + e.message; }
+}
+$('btnSnaps').addEventListener('click', openSnaps);
+$('snRefresh').addEventListener('click', refreshSnaps);
+$('snList').addEventListener('click', async (e)=>{
+  const row = e.target.closest('.pick');
+  if (!row) return;
+  try{
+    const r = await api('/api/snapshot', { file: row.dataset.file });
+    if (!r || !r.ok){ log('读取快照失败：' + esc((r && r.message) || '未知原因'), 'bad'); return; }
+    pushHist('恢复快照', ta.value, true);
+    applyText(r.text);
+    syncEmpty();
+    state.selected = new Set();
+    $('dlgSnaps').close();
+    log(`已恢复快照 <b>${esc(row.dataset.file.split(/[\\/]/).pop())}</b>（${r.text.length} 字符）。要退回按 Ctrl+Z。`, 'hi');
+    await doCheck(true);
+  }catch(err){ log('读取快照出错：' + esc(err.message), 'bad'); }
+});
+
+/* ------------------- 命令面板（Ctrl+K）：把散在七处的入口收进一个输入框 ------------------- */
+let cmds = null;      // 惰性构造：按钮可能还没绑定完
+let cmdAct = 0;
+function cmdSpecs(){
+  return [
+    { label: '检测 AI 味', hint: '本地打分，不花钱', run: ()=> $('btnCheck').click() },
+    { label: '开始改写', hint: '选中的段落送去模型', run: ()=> $('btnRewrite').click() },
+    { label: '复制改写提示词（免 Key）', hint: '导出提示词，贴到聊天窗口', run: ()=> $('btnPrompt').click() },
+    { label: '载入样例…', hint: '15 段真实语料，6 段 AI 味重 + 9 段自然', run: ()=> openSamples() },
+    { label: '载入 AI 味重的样例', hint: '直接看分数与命中', run: ()=> { fetchSamples().then(()=> loadSample('slop-dushi')).catch((e)=> log('样例加载失败：' + esc(e.message), 'bad')); } },
+    { label: '历史快照…', hint: '每 5 分钟自动留一份', run: ()=> openSnaps() },
+    { label: '一键文字体检', hint: '标点/空格/引号，纯本地', run: ()=> $('btnTidy').click() },
+    { label: '拆分成多章', hint: '按章节切成小文件', run: ()=> $('btnChunks').click() },
+    { label: '查找替换…', hint: '把正文里某个词整篇换掉（先在正文里选中它，或用最高频的命中词）', run: ()=>{
+        const sel = selText().trim();
+        const word = (sel && !sel.includes('\n') && sel.length <= 24) ? sel : ((state.check && state.check.topWords && state.check.topWords[0]) ? state.check.topWords[0].word : '');
+        if (!word){ log('先点「检测 AI 味」拿到高频词，或在正文里选中要替换的词。', 'warn'); return; }
+        openReplace(word);
+      } },
+    { label: '打开文件', hint: '读进编辑器', run: ()=> $('btnOpenFile').click() },
+    { label: '另存为', hint: '存成 .txt', run: ()=> $('btnSaveAs').click() },
+    { label: '设置（API Key）', hint: '模型与预算', run: ()=> $('btnCfg').click() },
+    { label: 'AI 味自查表', hint: '七条特征怎么认', run: ()=> $('btnHelp').click() },
+    { label: '费用明细', hint: '这一轮花了多少 token', run: ()=> $('btnCost').click() },
+    { label: '换夜间/白天配色', hint: '跟着主题走', run: ()=> $('btnTheme').click() },
+    { label: '撤销', hint: 'Ctrl+Z', run: ()=> undo() },
+    { label: '重做', hint: 'Ctrl+Y', run: ()=> redo() },
+    { label: '清空编辑区', hint: '会先问一句', run: ()=> $('btnClear').click() },
+  ];
+}
+function cmdVisible(){
+  const q = ($('cmdQ').value || '').trim().toLowerCase();
+  const all = cmds || cmdSpecs();
+  if (!q) return all;
+  return all.filter(c => (c.label + ' ' + c.hint).toLowerCase().includes(q));
+}
+function renderCmd(){
+  const list = cmdVisible();
+  if (cmdAct >= list.length) cmdAct = 0;
+  $('cmdList').innerHTML = list.length ? list.map((c, i)=>`<div class="pick cmdrow${i === cmdAct ? ' cur' : ''}" role="option" data-i="${i}">
+      <span class="pn">${esc(c.label)}</span>
+      <span class="pm">${esc(c.hint)}</span>
+    </div>`).join('') : '<p class="hint">没有匹配的命令。换个词，比如「检测」「快照」「拆分」。</p>';
+}
+function openCmd(){
+  cmds = cmdSpecs();
+  cmdAct = 0;
+  $('cmdQ').value = '';
+  renderCmd();
+  $('dlgCmd').showModal();
+  $('cmdQ').focus();
+}
+function runCmd(i){
+  const list = cmdVisible();
+  const c = list[i];
+  if (!c) return;
+  $('dlgCmd').close();
+  try { c.run(); } catch(e){ log('命令执行失败：' + esc(e.message), 'bad'); }
+}
+$('btnCmd').addEventListener('click', openCmd);
+$('cmdQ').addEventListener('input', ()=>{ cmdAct = 0; renderCmd(); });
+$('cmdList').addEventListener('click', (e)=>{
+  const row = e.target.closest('.cmdrow');
+  if (row) runCmd(+row.dataset.i);
+});
+$('cmdQ').addEventListener('keydown', (e)=>{
+  const list = cmdVisible();
+  if (e.key === 'ArrowDown'){ e.preventDefault(); cmdAct = list.length ? (cmdAct + 1) % list.length : 0; renderCmd(); }
+  if (e.key === 'ArrowUp'){ e.preventDefault(); cmdAct = list.length ? (cmdAct - 1 + list.length) % list.length : 0; renderCmd(); }
+  if (e.key === 'Enter'){ e.preventDefault(); e.stopPropagation(); runCmd(cmdAct); }
+});
+
 (async function init(){
   try{
     state.cfg = await (await fetch('/api/config')).json();
@@ -1519,6 +1808,7 @@ function autoStash(){
 })();
 document.addEventListener('keydown', e=>{
   const mod = e.ctrlKey||e.metaKey;
+  if (mod && e.key.toLowerCase() === 'k'){ e.preventDefault(); if (!$('dlgCmd').open) openCmd(); return; }
   if (mod && e.key === 'Enter'){ e.preventDefault(); $('btnRewrite').click(); }
   if (mod && e.key.toLowerCase() === 's'){ e.preventDefault(); $('btnSaveAs').click(); }
   if (mod && !e.shiftKey && e.key.toLowerCase() === 'z'){ e.preventDefault(); undo(); }
