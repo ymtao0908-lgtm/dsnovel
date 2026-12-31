@@ -139,3 +139,27 @@ test('/api/snapshots：GET 给空清单，`stash` 之后能列出来且只给元
     srv.stop();
   }
 });
+
+test('/api/check 的命中段带 start/end，且能切出该段原文（「定位」按钮靠它）', async (t) => {
+  const srv = startServer();
+  try {
+    assert.ok(await waitUp(srv.port), '服务没就绪');
+    const text = '他缓缓地抬起头，目光仿佛穿透了时光。\n\n窗外的雨丝似乎也在诉说某种无声的哀愁。';
+    const r = await fetch(`http://127.0.0.1:${srv.port}/api/check`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const c = await r.json();
+    assert.ok(Array.isArray(c.units) && c.units.length > 0, '应有命中段');
+    for (const u of c.units) {
+      assert.equal(typeof u.start, 'number', '每个命中段要有 start');
+      assert.equal(typeof u.end, 'number', '每个命中段要有 end');
+      assert.ok(u.end > u.start, 'end 应大于 start');
+      const slice = text.slice(u.start, u.end);
+      assert.ok(slice.startsWith(u.preview.replace(/…$/, '')), `preview 应与原文切片一致: ${slice.slice(0, 20)}`);
+    }
+  } finally {
+    srv.stop();
+  }
+});
