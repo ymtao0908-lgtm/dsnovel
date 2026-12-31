@@ -160,6 +160,9 @@
      文字会直接顶出面板（实测右侧列表预览被截断且没有省略号）。 */
   .unit .l2{display:block;color:var(--fg3);font-size:12px;margin-top:2px;overflow:hidden;
     text-overflow:ellipsis;white-space:nowrap}
+  .unit .loc{margin-left:auto;font-size:11px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);
+    background:var(--bg2);color:var(--fg3);cursor:pointer;opacity:.75}
+  .unit:hover .loc,.unit .loc:focus-visible{opacity:1;border-color:var(--acc);color:var(--acc)}
   ul.sug{margin:0;padding-left:18px;color:var(--fg2);font-size:12.5px;line-height:1.7}
   .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:12.5px;color:var(--fg2)}
   .kv b{color:var(--fg);font-family:var(--mono);font-weight:600}
@@ -933,6 +936,8 @@ $('mode').addEventListener('change', savePrefs);
 $('rounds').addEventListener('change', savePrefs);
 
 $('units').addEventListener('click', (e)=>{
+  const loc = e.target.closest('.loc'); // 「定位」按钮：滚到正文那一段并选中它
+  if (loc){ e.preventDefault(); e.stopPropagation(); locateLine(+loc.dataset.line); return; }
   const box = e.target.closest('input[type=checkbox]');
   if (box){
     const line = +box.dataset.line;
@@ -963,6 +968,18 @@ function locateWord(word){
   ta.scrollTop = Math.max(0, pct * ta.scrollHeight - ta.clientHeight/3);
   syncScroll();
   log(`定位到「${esc(word)}」（第 ${line} 段附近）`, 'hi');
+}
+function locateLine(line){
+  const c = state.check; if (!c) return;
+  const u = c.units.find(x=>x.line === line); if (!u) return;
+  const start = Number.isFinite(u.start) ? u.start : 0;
+  const end = Number.isFinite(u.end) ? u.end : start;
+  ta.focus();
+  ta.setSelectionRange(start, end);
+  const pct = start / Math.max(1, ta.value.length);
+  ta.scrollTop = Math.max(0, pct * ta.scrollHeight - ta.clientHeight/3);
+  syncScroll();
+  log(`定位到第 ${line} 段（${u.words} 字，${u.hits} 处命中）`, 'hi');
 }
 
 /* -------- 命中段落地板：筛选 / 排序 / 渲染 -------- */
@@ -999,7 +1016,7 @@ function renderUnits(){
     return `<label class="unit ${on?'sel':''}" data-line="${u.line}"${reasons}>
       <input type="checkbox" ${on} data-line="${u.line}" />
       <span class="info">
-        <span class="l1"><span class="sc">${u.score}</span><span>第 ${u.line} 段</span><span>${u.words} 字</span><span>命中 ${u.hits}</span></span>
+        <span class="l1"><span class="sc">${u.score}</span><span>第 ${u.line} 段</span><span>${u.words} 字</span><span>命中 ${u.hits}</span><button type="button" class="loc" data-line="${u.line}" title="在正文里滚到并选中这一段" aria-label="在正文里定位第 ${u.line} 段">定位</button></span>
         <span class="l2">${esc(u.preview)}</span>
       </span></label>`;
   }).join('');

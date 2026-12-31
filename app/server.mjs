@@ -315,6 +315,8 @@ function runCheck(text) {
     topWords: top,
     units: units.map((u) => ({
       line: u.line,
+      start: u.start,
+      end: u.end,
       words: u.words,
       score: +u.score.toFixed(2),
       hits: u.hits,
