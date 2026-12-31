@@ -61,18 +61,45 @@
   ::-webkit-scrollbar-track{background:transparent}
 
   #app{display:flex;flex-direction:column;height:100vh}
-  header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--bg2);
-    border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
-  header h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.3px}
-  header h1 small{color:var(--fg3);font-weight:400;font-size:12px;margin-left:8px}
+  header{display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--bg2);
+    border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:nowrap;overflow:hidden}
+  header h1{margin:0;font-size:14px;font-weight:600;letter-spacing:.3px;white-space:nowrap}
+  header h1 small{color:var(--fg3);font-weight:400;font-size:11.5px;margin-left:6px}
+  header > *{flex:0 0 auto}
+  header .grow{flex:1 1 auto}
+  header button{font-size:12.5px;padding:5px 10px;white-space:nowrap}
   .grow{flex:1}
-  .badge{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--fg2)}
+  .badge{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line2);color:var(--fg2);
+    white-space:nowrap}
   .badge.on{color:var(--okfg);border-color:var(--okline);background:var(--okbg)}
   .badge.off{color:var(--badfg);border-color:var(--badline);background:var(--badbg)}
 
   main{flex:1;display:flex;min-height:0}
   #left{flex:1;display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line)}
-  #bar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg2);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  #bar{display:flex;align-items:center;gap:6px;padding:7px 12px;background:var(--bg2);
+    border-bottom:1px solid var(--line);flex-wrap:nowrap;overflow:visible}
+  #bar > *{flex:0 0 auto}
+  #bar .sp{flex:1 1 auto}
+  #bar select{font-size:12.5px;padding:5px 6px}
+  #bar button{white-space:nowrap}
+  #bar .params{position:relative}
+  #bar .params > summary{list-style:none;cursor:pointer;font-size:12px;color:var(--fg3);
+    padding:5px 9px;border:1px solid var(--line2);border-radius:6px;background:var(--bg3);white-space:nowrap}
+  #bar .params > summary::-webkit-details-marker{display:none}
+  #bar .params[open] > summary{border-color:var(--acc);color:var(--acc);background:var(--sel)}
+  #bar .pbody{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:252px;
+    background:var(--bg2);border:1px solid var(--line2);border-radius:8px;padding:10px 12px;
+    box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+  #bar .pbody label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--fg3)}
+  #bar .pbody input[type=range]{flex:1;min-width:0;padding:0}
+  #histbar{display:flex;align-items:center;gap:6px;padding:0 12px 7px;border-bottom:1px solid var(--line);
+    background:var(--bg2)}
+  #histbar button{font-size:11.5px;padding:3px 8px;white-space:nowrap}
+  @media (max-width:1180px){
+    header{flex-wrap:wrap}
+    #bar{flex-wrap:wrap;overflow:visible}
+    header h1 small{display:none}
+  }
   #editor{position:relative;flex:1;min-height:0;overflow:hidden}
   #hl,#ta{position:absolute;inset:0;margin:0;padding:16px 18px;font-family:var(--font);
     font-size:15px;line-height:1.9;white-space:pre-wrap;word-wrap:break-word;word-break:break-word;
@@ -102,8 +129,17 @@
   .track{height:7px;border-radius:99px;background:var(--track);margin-top:12px;position:relative}
   .track i{position:absolute;top:-3px;width:3px;height:13px;background:var(--trackdot);border-radius:2px;box-shadow:var(--dot)}
   .breaks{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:12px;font-size:12px}
-  .breaks div{display:flex;justify-content:space-between;color:var(--fg2)}
+  .breaks div{display:flex;justify-content:space-between;color:var(--fg2);min-width:0}
+  .breaks div span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .breaks div b{white-space:nowrap;flex:0 0 auto;margin-left:4px}
   .breaks b{font-family:var(--mono);color:var(--fg);font-weight:600}
+  .rparts{grid-column:1 / -1;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);display:flex;flex-direction:column;gap:4px}
+  .rparts .rp{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--fg3);justify-content:flex-start}
+  .rparts .rp span{flex:0 0 76px;white-space:nowrap;text-align:left}
+  .rparts .rp.rph span{flex:0 0 auto;white-space:nowrap}
+  .rparts .rp i{flex:1;height:4px;border-radius:2px;background:var(--bg3);position:relative;overflow:hidden}
+  .rparts .rp i em{position:absolute;left:0;top:0;bottom:0;background:var(--warnfg);border-radius:2px;display:block}
+  .rparts .rp b{flex:0 0 30px;text-align:right;font-family:var(--mono);color:var(--fg2);font-weight:500}
 
   .panel{flex:1;overflow:auto;min-height:0}
   .sect{padding:12px 18px;border-bottom:1px solid var(--line)}
@@ -211,12 +247,16 @@
         <button id="rewriteFallback" style="display:none;border-color:var(--acc);color:var(--acc)" title="Key 用不了，改走免 Key 模式">➜ 改走免 Key 模式</button>
         <button id="rewriteForce" style="display:none" title="整篇 AI 味本来就很低时，本地会先拦一下不让你花钱；确实想整篇过一遍就点这里">AI 味低也照改</button>
         <button id="btnPrompt" title="不花 API 钱：导出提示词，丢进 DSH/任意聊天窗口跑，再把回复贴回来">复制提示词（免 Key）</button>
-        <span style="width:8px"></span>
-        <label style="color:var(--fg3);font-size:12px">门槛 <b id="lblMin" style="color:var(--fg)">1.5</b></label>
-        <input type="range" id="minScore" min="0.5" max="8" step="0.5" value="1.5" style="width:86px;padding:0" />
-        <label style="color:var(--fg3);font-size:12px">段数 <b id="lblMax" style="color:var(--fg)">40</b></label>
-        <input type="range" id="maxUnits" min="4" max="120" step="2" value="40" style="width:86px;padding:0" />
-        <div class="grow"></div>
+        <span class="sp"></span>
+        <details class="params" id="paramsBox">
+          <summary>参数 <b id="lblSum" style="color:var(--fg);font-family:var(--mono)">1.5 · 40</b></summary>
+          <div class="pbody">
+            <label>门槛 <b id="lblMin" style="color:var(--fg)">1.5</b>
+              <input type="range" id="minScore" min="0.5" max="8" step="0.5" value="1.5" /></label>
+            <label>段数 <b id="lblMax" style="color:var(--fg)">40</b>
+              <input type="range" id="maxUnits" min="4" max="120" step="2" value="40" /></label>
+          </div>
+        </details>
         <button class="ghost" id="btnSelAll" title="全选/取消命中段">全选命中</button>
       </div>
       <div id="tools">
@@ -231,12 +271,12 @@
         <span style="width:6px"></span>
         <button class="ghost mini" id="btnTidy" title="纯本地整理：标点、空格、引号、省略号 —— 不花 token">🧹 一键文字体检</button>
       </div>
-      <div class="row" style="padding:0 0 8px">
+      <div id="histbar">
         <button class="ghost" id="btnUndo" disabled title="Ctrl+Z">↶ 撤销</button>
         <button class="ghost" id="btnRedo" disabled title="Ctrl+Y">↷ 重做</button>
         <button class="ghost" id="btnSnaps" title="每 5 分钟自动留一份带时间戳的快照，改坏了能翻回来">⏱ 历史快照</button>
         <span id="fHist" style="color:var(--fg3);font-size:11.5px">可撤销 0 步</span>
-        <div class="grow"></div>
+        <span class="sp" style="flex:1"></span>
         <button class="ghost danger" id="btnClear">清空</button>
       </div>
       <div id="editor">
@@ -689,12 +729,32 @@ async function doCheck(silent){
     render();
   }catch(e){ log('检测出错：' + esc(e.message), 'bad'); }
 }
+function rhythmPartsHtml(parts){
+  if (!parts) return '';
+  const spec = [
+    ['adjacent', '句长起伏不足', 7.2],
+    ['paragraph', '段落长短单调', 6.4],
+    ['paraJitter', '相邻段太整齐', 10.4],
+    ['opener', '句首重复', 4.0],
+    ['functionWord', '虚词比例', 4.0],
+    ['lenUniq', '句长档位集中', 4.8],
+    ['repetition', '四字片段重复', 3.2],
+  ];
+  const rows = spec.map(([k, label, max])=>{
+    const v = Number(parts[k]) || 0;
+    const pct = Math.max(0, Math.min(100, (v / max) * 100));
+    return `<div class="rp"><span>${label}</span><i><em style="width:${pct.toFixed(0)}%"></em></i><b>${v.toFixed(1)}</b></div>`;
+  }).join('');
+  return `<div class="rparts"><div class="rp rph"><span>这 7 项加起来就是上面的「节奏统计」（越高越像 AI 写的）</span></div>${rows}</div>`;
+}
 function paintEmpty(){
   $('sNum').textContent = '–'; $('sLv').style.display='none';
+  $('sNum').style.color = 'var(--fg3)'; $('sConf').textContent = '';
   $('sMark').style.left = '0%'; $('sBreaks').innerHTML='';
   $('topWords').innerHTML = '<span class="hint">先点「检测 AI 味」</span>';
   $('units').innerHTML = '<p class="hint">还没有检测结果。</p>';
   $('sugs').innerHTML = '<li class="hint">—</li>'; $('kv').innerHTML='';
+  foot();
 }
 function paint(){
   const c = state.check; if (!c) return paintEmpty();
@@ -711,8 +771,10 @@ function paint(){
     ['句式均匀', (b.uniformity||0).toFixed(1)],
     ['标点习惯', (b.punctuation||0).toFixed(1)],
     ['对话像解说', (b.dialogueScore||0).toFixed(1)],
+    ['节奏统计', (b.rhythm||0).toFixed(1)],
     ['命中词/结构', (c.lexiconHits||0) + ' / ' + (c.structureHits||0)],
-  ].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('');
+  ].map(([k,v])=>`<div><span>${k}</span><b>${v}</b></div>`).join('')
+    + rhythmPartsHtml(c.rhythmParts);
 
   $('topWords').innerHTML = (c.topWords && c.topWords.length)
     ? c.topWords.map(w=>`<span class="chip" data-word="${esc(w.word)}">${esc(w.word)} <b>×${w.n}</b></span>`).join('')
@@ -760,8 +822,8 @@ ta.addEventListener('scroll', syncScroll);
 
 $('btnCheck').addEventListener('click', ()=>doCheck(true));
 
-$('minScore').addEventListener('input', e=>{ $('lblMin').textContent = e.target.value; });
-$('maxUnits').addEventListener('input', e=>{ $('lblMax').textContent = e.target.value; if(state.check) paint(); });
+$('minScore').addEventListener('input', e=>{ $('lblMin').textContent = e.target.value; $('lblSum').textContent = e.target.value + ' · ' + $('maxUnits').value; });
+$('maxUnits').addEventListener('input', e=>{ $('lblMax').textContent = e.target.value; $('lblSum').textContent = $('minScore').value + ' · ' + e.target.value; if(state.check) paint(); });
 
 $('units').addEventListener('click', (e)=>{
   const box = e.target.closest('input[type=checkbox]');

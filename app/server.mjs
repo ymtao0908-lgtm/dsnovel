@@ -307,6 +307,7 @@ function runCheck(text) {
     level: r.level,
     suggestions: r.suggestions,
     breaks: r.counts?.breaks || {},
+    rhythmParts: r.counts?.rhythmParts || null,
     penalty: r.counts?.penalty || {},
     confidence: r.counts?.confidence ?? 1,
     lexiconHits: r.counts?.lexiconHits ?? 0,
